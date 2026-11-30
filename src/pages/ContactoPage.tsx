@@ -201,7 +201,7 @@ function ContactoPage() {
       }
       onClickCapture={alPulsarEnlace}
     >
-      <NavSimple claro />
+      <NavSimple />
 
       <main className="na-contacto__contenido">
         <div className="na-contacto__intro">

@@ -6,6 +6,8 @@ import LoginPage from './features/cuenta/pages/LoginPage'
 import RegistroProfesionalPage from './features/cuenta/pages/RegistroProfesionalPage'
 import RegistroOyentePage from './features/cuenta/pages/RegistroOyentePage'
 import EleccionPage from './features/cuenta/pages/EleccionPage'
+import InvitacionPage from './features/invitaciones/InvitacionPage'
+import ActivadorDeAccesos from './features/invitaciones/ActivadorDeAccesos'
 import MainLayout from './layouts/MainLayout'
 import LandingPage from './pages/LandingPage'
 import LegalPage from './pages/LegalPage'
@@ -28,12 +30,18 @@ const ProfesionalApp = lazy(() => import('./features/profesional/ProfesionalApp'
 
 function App() {
   return (
+    <>
+    {/* Quien entra con un correo de la lista de un profesional tiene acceso
+        a su contenido al momento (por el enlace o directamente). */}
+    <ActivadorDeAccesos />
     <Routes>
       <Route path="/" element={<LandingPage />} />
       <Route path="/login" element={<LoginPage />} />
       <Route path="/registro/profesional" element={<RegistroProfesionalPage />} />
       <Route path="/registro/oyente" element={<RegistroOyentePage />} />
       <Route path="/registro/elegir" element={<EleccionPage />} />
+      {/* Enlace de invitación del profesional: esta ruta no debe cambiar nunca. */}
+      <Route path="/i/:token" element={<InvitacionPage />} />
       <Route path="/legal/:documento" element={<LegalPage />} />
       <Route path="/contacto" element={<ContactoPage />} />
       <Route element={<ProtectedRoute />}>
@@ -65,6 +73,7 @@ function App() {
         />
       </Route>
     </Routes>
+    </>
   )
 }
 

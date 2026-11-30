@@ -21,8 +21,8 @@ type LibraryTab = 'general' | 'listas' | 'audios-conjuntos'
 // Orden visual de las pestañas (de izquierda a derecha, tal cual aparecen arriba),
 // usado por useSwipeTabs para saber cuál es "siguiente"/"anterior" al deslizar.
 const LIBRARY_TAB_ORDER: LibraryTab[] = [
-  'listas',
   'general',
+  'listas',
   'audios-conjuntos',
 ]
 
@@ -124,20 +124,20 @@ function Biblioteca() {
           <button
             type="button"
             role="tab"
-            aria-selected={activeTab === 'listas'}
-            className={`library-tabs__tab${activeTab === 'listas' ? ' is-active' : ''}`}
-            onClick={() => setActiveTab('listas')}
-          >
-            Listas
-          </button>
-          <button
-            type="button"
-            role="tab"
             aria-selected={activeTab === 'general'}
             className={`library-tabs__tab${activeTab === 'general' ? ' is-active' : ''}`}
             onClick={() => setActiveTab('general')}
           >
             General
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'listas'}
+            className={`library-tabs__tab${activeTab === 'listas' ? ' is-active' : ''}`}
+            onClick={() => setActiveTab('listas')}
+          >
+            Listas
           </button>
           <button
             type="button"

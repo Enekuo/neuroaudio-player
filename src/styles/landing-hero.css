@@ -28,7 +28,7 @@
     min-height: clamp(600px, 100svh, 920px);
   }
 
-  .na-hero > .na-nav {
+  .na-hero > .na-nav-hueco {
     flex-shrink: 0;
   }
 
@@ -113,7 +113,7 @@
   }
 }
 
-.na-hero > .na-nav {
+.na-hero > .na-nav-hueco > .na-nav {
   animation: na-hero-nav-in 700ms var(--ease-out-strong) both;
 }
 
@@ -655,7 +655,7 @@
 }
 
 /* ----- Botones ----- */
-.na-hero .na-btn-primary,
+.na-nav--landing .na-btn-primary,
 .na-hero .na-cta-primary,
 .na-hero .na-cta-secondary {
   position: relative;
@@ -664,7 +664,7 @@
 }
 
 /* Halo de los botones azules al pasar el ratón: aparece por opacidad. */
-.na-hero .na-btn-primary::after,
+.na-nav--landing .na-btn-primary::after,
 .na-hero .na-cta-primary::after {
   content: '';
   position: absolute;
@@ -692,7 +692,7 @@
 }
 
 /* Sustituyen a los efectos de color/brillo de la landing en la portada. */
-.na-hero .na-btn-primary:hover {
+.na-nav--landing .na-btn-primary:hover {
   filter: none;
   box-shadow: none;
 }
@@ -708,13 +708,13 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .na-hero .na-btn-primary:hover,
+  .na-nav--landing .na-btn-primary:hover,
   .na-hero .na-cta-primary:hover,
   .na-hero .na-cta-secondary:hover {
     transform: translateY(-2px);
   }
 
-  .na-hero .na-btn-primary:hover::after,
+  .na-nav--landing .na-btn-primary:hover::after,
   .na-hero .na-cta-primary:hover::after,
   .na-hero .na-cta-secondary:hover::before {
     opacity: 1;
@@ -723,7 +723,7 @@
 
 /* Táctil: sin efectos de ratón que se queden pegados tras tocar. */
 @media (hover: none) {
-  .na-hero .na-btn-primary:hover,
+  .na-nav--landing .na-btn-primary:hover,
   .na-hero .na-cta-primary:hover,
   .na-hero .na-cta-secondary:hover {
     transform: none;
@@ -731,7 +731,7 @@
 }
 
 /* Al pulsar (ratón, dedo o teclado): se hunden un poco. */
-.na-hero .na-btn-primary:active,
+.na-nav--landing .na-btn-primary:active,
 .na-hero .na-cta-primary:active,
 .na-hero .na-cta-secondary:active {
   transform: scale(0.97);
@@ -739,18 +739,18 @@
 }
 
 /* Foco con teclado: el mismo halo/fondo que al pasar el ratón. */
-.na-hero .na-btn-primary:focus-visible::after,
+.na-nav--landing .na-btn-primary:focus-visible::after,
 .na-hero .na-cta-primary:focus-visible::after,
 .na-hero .na-cta-secondary:focus-visible::before {
   opacity: 1;
 }
 
 /* ----- Enlaces del menú: subrayado que crece desde la izquierda ----- */
-.na-hero .na-nav__links a {
+.na-nav--landing .na-nav__links a {
   position: relative;
 }
 
-.na-hero .na-nav__links a::after {
+.na-nav--landing .na-nav__links a::after {
   content: '';
   position: absolute;
   left: 0;
@@ -763,12 +763,12 @@
   transition: transform 220ms var(--ease-out-strong);
 }
 
-.na-hero .na-nav__links a:focus-visible::after {
+.na-nav--landing .na-nav__links a:focus-visible::after {
   transform: scaleX(1);
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .na-hero .na-nav__links a:hover::after {
+  .na-nav--landing .na-nav__links a:hover::after {
     transform: scaleX(1);
   }
 }
@@ -789,7 +789,7 @@ html.na-portada-clara:not(.na-zona-oscura) {
 
 /* ----- Reducir animaciones: sin movimiento ----- */
 @media (prefers-reduced-motion: reduce) {
-  .na-hero > .na-nav,
+  .na-hero > .na-nav-hueco > .na-nav,
   .na-hero .na-hero__foto img {
     animation: none;
   }
@@ -801,19 +801,109 @@ html.na-portada-clara:not(.na-zona-oscura) {
     transition: none;
   }
 
-  .na-hero .na-btn-primary,
+  .na-nav--landing .na-btn-primary,
   .na-hero .na-cta-primary,
   .na-hero .na-cta-secondary,
-  .na-hero .na-nav__links a::after {
+  .na-nav--landing .na-nav__links a::after {
     transition: none;
   }
 
-  .na-hero .na-btn-primary:hover,
+  .na-nav--landing .na-btn-primary:hover,
   .na-hero .na-cta-primary:hover,
   .na-hero .na-cta-secondary:hover,
-  .na-hero .na-btn-primary:active,
+  .na-nav--landing .na-btn-primary:active,
   .na-hero .na-cta-primary:active,
   .na-hero .na-cta-secondary:active {
     transform: none;
+  }
+}
+
+/* ----- Menú fijo al bajar (solo en la portada) -----
+   Arriba del todo, transparente sobre el hero y se va con la página, como
+   siempre. Pasados 110 px (UMBRAL_BAJADO en NavLanding.tsx: la segunda
+   vuelta de la rueda), entra desde arriba ya fijo, blanco, con una línea y
+   una sombra muy suaves, y más compacto. Su hueco en el hero (.na-nav-hueco, con el alto medido)
+   se reserva para que nada salte. Copia de cómo estaba antes en
+   .backups/header-landing-2026-11-28/. */
+.na-nav-hueco {
+  position: relative;
+  z-index: 20;
+}
+
+/* Arriba: en su hueco, se desplaza con la página. */
+.na-nav.na-nav--fija {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+}
+
+/* Al bajar: fijo arriba, blanco y compacto; entra deslizándose desde arriba. */
+@keyframes na-menu-entra {
+  from {
+    transform: translateY(-100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+.na-nav.na-nav--fija.is-bajado {
+  position: fixed;
+  z-index: 100;
+  padding-top: 14px;
+  padding-bottom: 14px;
+  background-color: #ffffff;
+  box-shadow:
+    0 1px 0 #e3e5e8,
+    0 6px 20px rgba(32, 33, 36, 0.06);
+  animation: na-menu-entra 280ms var(--ease-out-strong) both;
+}
+
+/* Móvil: al bajar, todo en una sola fila (arriba del todo sigue en dos,
+   como siempre): logo y botones algo más pequeños. */
+@media (max-width: 560px) {
+  .na-nav.na-nav--fija.is-bajado {
+    flex-wrap: nowrap;
+    gap: 10px;
+    padding-top: 10px;
+    padding-bottom: 10px;
+  }
+
+  .na-nav--fija.is-bajado .na-hero__logo {
+    --logo-n: 24px;
+    --logo-texto: 18px;
+  }
+
+  .na-nav--fija.is-bajado .na-nav__actions {
+    gap: 12px;
+  }
+
+  .na-nav--fija.is-bajado .na-btn-primary {
+    padding: 8px 14px;
+    white-space: nowrap;
+  }
+
+  .na-nav--fija.is-bajado .na-login {
+    white-space: nowrap;
+  }
+}
+
+/* Móviles (menos de 420 px): al bajar, solo el logo y «Empezar gratis»
+   (con «Iniciar sesión» no cabe en una fila). Arriba del todo, los dos. */
+@media (max-width: 419px) {
+  .na-nav--fija.is-bajado .na-login {
+    display: none;
+  }
+}
+
+/* Los enlaces a secciones (#para-profesionales) no quedan debajo del menú. */
+html.na-portada-clara {
+  scroll-padding-top: 84px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .na-nav.na-nav--fija.is-bajado {
+    animation: none;
   }
 }

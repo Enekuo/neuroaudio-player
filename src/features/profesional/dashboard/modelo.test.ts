@@ -92,9 +92,9 @@ describe('primeros pasos', () => {
     })
   })
 
-  it('«Invita a tu primer oyente» no tiene enlace (hoy no se puede desde el panel)', () => {
+  it('«Invita a tu primer oyente» lleva «Invitar», que abre el panel de invitar', () => {
     const oyente = primerosPasos(null, ceros).find((p) => p.id === 'oyente')
-    expect(oyente?.accion).toBeNull()
+    expect(oyente?.accion).toEqual({ texto: 'Invitar', destino: { tipo: 'invitar' } })
   })
 
   it('los pendientes con acción llevan a su flujo', () => {

@@ -65,7 +65,7 @@ export function validarRegistroProfesional(
 ): ErroresRegistro {
   const errores: ErroresRegistro = {}
   const nombre = f.nombre.trim()
-  if (!nombre) errores.nombre = 'Escribe tu nombre profesional.'
+  if (!nombre) errores.nombre = 'Escribe tu nombre.'
   else if (nombre.length < LIMITES_REGISTRO.nombreMin)
     errores.nombre = `Escribe al menos ${LIMITES_REGISTRO.nombreMin} caracteres.`
   else if (nombre.length > LIMITES_REGISTRO.nombreMax)

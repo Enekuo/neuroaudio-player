@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { Link } from 'react-router-dom'
 import '../../styles/landing-hero.css'
-import LogoNeuroAudio from './LogoNeuroAudio'
+import NavLanding from './NavLanding'
 import { useReveal } from './useReveal'
 
 // Foto de la portada (la pone Eneko). Mientras no esté, se ve un bloque del
@@ -82,34 +82,7 @@ function HeroSection() {
         <i />
         <i />
       </div>
-      <nav className="na-nav">
-        {/* El mismo logotipo que el pie («N» + NeuroAudio). */}
-        <Link
-          to="/"
-          className="na-nav__logo na-hero__logo"
-          aria-label="NeuroAudio, inicio"
-        >
-          <LogoNeuroAudio />
-        </Link>
-        <ul className="na-nav__links">
-          <li>Cómo funciona</li>
-          <li>
-            <a href="#para-profesionales">Profesionales</a>
-          </li>
-          <li>Precios</li>
-          <li>
-            <Link to="/contacto">Contacto</Link>
-          </li>
-        </ul>
-        <div className="na-nav__actions">
-          <Link to="/login" className="na-login">
-            Iniciar sesión
-          </Link>
-          <Link to="/registro/profesional" className="na-btn-primary">
-            Empezar gratis
-          </Link>
-        </div>
-      </nav>
+      <NavLanding enPortada fija />
 
       <div className="na-hero__cuerpo">
         <div className="na-hero__content">

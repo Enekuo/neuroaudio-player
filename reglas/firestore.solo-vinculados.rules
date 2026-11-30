@@ -9,8 +9,86 @@ rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
 
+    // ---------- Cuenta de cada usuario (users/{userId}) ----------
+    // Solo la lee y escribe su dueño. tipoCuenta: 'oyente' o 'profesional'
+    // (sin el campo, oyente: las cuentas anteriores a este dato). Solo puede
+    // pasar de oyente a profesional, nunca al revés, y nadie cambia el de
+    // otra persona. No se borra desde la app (así no se puede volver a crear
+    // como oyente).
+    // Registro (src/features/cuenta/registro.ts): toda cuenta nueva lleva la
+    // fecha en que aceptó los términos (aceptoTerminosEn, hora del servidor).
+    // Al hacerse profesional (al crearla o al pasar de oyente) lleva además
+    // sus datos (profesional) y el sí/no a los correos con su fecha
+    // (novedades), y la fecha vuelve a ser la de ese momento. Después,
+    // aceptoTerminosEn y profesional no se pueden quitar ni cambiar;
+    // novedades sí (dar o retirar el permiso de correos, cuando quiera),
+    // siempre válido y con la fecha de ese momento.
+    function tipoCuentaDe(datos) {
+      return datos.get('tipoCuenta', 'oyente');
+    }
+
+    function datosProfesionalValidos(p) {
+      return p is map
+        && p.keys().hasAll(['nombre', 'dedicacion', 'dedicacionOtra', 'pais', 'clientes'])
+        && p.keys().hasOnly(['nombre', 'dedicacion', 'dedicacionOtra', 'pais', 'clientes'])
+        && p.nombre is string && p.nombre.size() >= 2 && p.nombre.size() <= 80
+        && p.dedicacion in ['hipnosis', 'meditacion', 'coaching', 'psicologia', 'otro']
+        && (p.dedicacion == 'otro'
+              ? (p.dedicacionOtra is string
+                 && p.dedicacionOtra.size() >= 2 && p.dedicacionOtra.size() <= 60)
+              : p.dedicacionOtra == null)
+        && p.pais is string && p.pais.matches('^[A-Z]{2}$')
+        && (p.clientes == null || p.clientes in ['1-10', '11-50', '51-200', '200+']);
+    }
+
+    function novedadesValidas(n) {
+      return n is map
+        && n.keys().hasAll(['acepta', 'en']) && n.keys().hasOnly(['acepta', 'en'])
+        && n.acepta is bool && n.en == request.time;
+    }
+
+    // Lo que se hace profesional en esta escritura: los tres campos, de ahora.
+    function registroProfesionalValido(d) {
+      return d.get('aceptoTerminosEn', null) == request.time
+        && datosProfesionalValidos(d.get('profesional', null))
+        && novedadesValidas(d.get('novedades', null));
+    }
+
     match /users/{userId} {
-      allow read, write: if request.auth != null && request.auth.uid == userId;
+      allow read: if request.auth != null && request.auth.uid == userId;
+      allow create: if request.auth != null && request.auth.uid == userId
+        && tipoCuentaDe(request.resource.data) in ['oyente', 'profesional']
+        && request.resource.data.get('aceptoTerminosEn', null) == request.time
+        && (tipoCuentaDe(request.resource.data) == 'profesional'
+              ? registroProfesionalValido(request.resource.data)
+              : !request.resource.data.keys().hasAny(['profesional', 'novedades']));
+      allow update: if request.auth != null && request.auth.uid == userId
+        && tipoCuentaDe(request.resource.data) in ['oyente', 'profesional']
+        && (
+          // Sigue igual: los términos aceptados y los datos del profesional
+          // no cambian (ni se quitan); el permiso de correos puede cambiar,
+          // con su fecha de ahora.
+          (tipoCuentaDe(request.resource.data) == tipoCuentaDe(resource.data)
+            && !request.resource.data.diff(resource.data).affectedKeys()
+                  .hasAny(['aceptoTerminosEn', 'profesional'])
+            && (!request.resource.data.diff(resource.data).affectedKeys()
+                  .hasAny(['novedades'])
+                || novedadesValidas(request.resource.data.get('novedades', null))))
+          // O pasa de oyente a profesional, con sus datos.
+          || (tipoCuentaDe(resource.data) == 'oyente'
+            && tipoCuentaDe(request.resource.data) == 'profesional'
+            && registroProfesionalValido(request.resource.data))
+        );
+      allow delete: if false;
+    }
+
+    // ¿Tiene cuenta profesional quien escribe? Lo exigen todas las
+    // escrituras de profesional (crear y cambiar; borrar lo suyo, no). Una
+    // lectura de su users/{uid}, que Firestore cuenta una sola vez aunque una
+    // escritura agrupada la pida varias.
+    function esCuentaProfesional() {
+      let cuenta = /databases/$(database)/documents/users/$(request.auth.uid);
+      return exists(cuenta) && tipoCuentaDe(get(cuenta).data) == 'profesional';
     }
 
     match /audios/{audioId} {
@@ -71,6 +149,7 @@ service cloud.firestore {
       allow read: if request.auth != null
         && (request.auth.uid == profesionalUid || esOyenteVinculado(profesionalUid));
       allow create, update: if request.auth != null
+        && esCuentaProfesional()
         && request.auth.uid == profesionalUid
         && perfilValido();
       allow delete: if request.auth != null && request.auth.uid == profesionalUid;
@@ -114,18 +193,22 @@ service cloud.firestore {
 
     match /limitesSubida/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
-      allow create: if request.auth != null && request.auth.uid == uid
+      allow create: if request.auth != null
+        && esCuentaProfesional() && request.auth.uid == uid
         && camposLimite() && ventanaNueva();
-      allow update: if request.auth != null && request.auth.uid == uid
+      allow update: if request.auth != null
+        && esCuentaProfesional() && request.auth.uid == uid
         && actualizacionDeLimiteValida(10);
       allow delete: if false;
     }
 
     match /limitesSubidaAudio/{uid} {
       allow read: if request.auth != null && request.auth.uid == uid;
-      allow create: if request.auth != null && request.auth.uid == uid
+      allow create: if request.auth != null
+        && esCuentaProfesional() && request.auth.uid == uid
         && camposLimite() && ventanaNueva();
-      allow update: if request.auth != null && request.auth.uid == uid
+      allow update: if request.auth != null
+        && esCuentaProfesional() && request.auth.uid == uid
         && actualizacionDeLimiteValida(10);
       allow delete: if false;
     }
@@ -250,6 +333,7 @@ service cloud.firestore {
             || tieneEnvioAudio(audioId, resource.data)
             || programaDaAccesoAudio(audioId, resource.data));
       allow create: if request.auth != null
+        && esCuentaProfesional()
         && audioProValido(audioId)
         && request.resource.data.creadoEn == request.time
         // Un audio personal solo para alguien con vínculo activo con quien lo crea.
@@ -257,6 +341,7 @@ service cloud.firestore {
             || (exists(/databases/$(database)/documents/vinculos/$(request.auth.uid + '_' + request.resource.data.destinatarioUid))
                 && get(/databases/$(database)/documents/vinculos/$(request.auth.uid + '_' + request.resource.data.destinatarioUid)).data.estado == 'activo'));
       allow update: if request.auth != null
+        && esCuentaProfesional()
         && resource.data.profesionalUid == request.auth.uid
         && audioProValido(audioId)
         // Lo que no se puede cambiar después de crearlo.
@@ -320,9 +405,11 @@ service cloud.firestore {
               || (resource.data.estado == 'publicado'
                 && esOyenteVinculado(resource.data.profesionalUid)))));
       allow create: if request.auth != null
+        && esCuentaProfesional()
         && listaProValida(listaId)
         && request.resource.data.creadoEn == request.time;
       allow update: if request.auth != null
+        && esCuentaProfesional()
         && resource.data.profesionalUid == request.auth.uid
         && listaProValida(listaId)
         && request.resource.data.creadoEn == resource.data.creadoEn
@@ -372,11 +459,13 @@ service cloud.firestore {
                 && (resource.data.para == 'todos'
                     || exists(/databases/$(database)/documents/accesosPrograma/$(programaId + '__' + request.auth.uid)))));
       allow create: if request.auth != null
+        && esCuentaProfesional()
         && programaValido()
         && request.resource.data.creadoEn == request.time
         && ((request.resource.data.estado == 'borrador' && request.resource.data.publicadoEn == null)
             || (request.resource.data.estado == 'publicado' && request.resource.data.publicadoEn == request.time));
       allow update: if request.auth != null
+        && esCuentaProfesional()
         && resource.data.profesionalUid == request.auth.uid
         && programaValido()
         && request.resource.data.creadoEn == resource.data.creadoEn
@@ -401,6 +490,7 @@ service cloud.firestore {
         && (request.auth.uid == resource.data.profesionalUid
             || request.auth.uid == resource.data.oyenteUid);
       allow create: if request.auth != null
+        && esCuentaProfesional()
         && request.resource.data.keys().hasAll(['profesionalUid', 'programaId', 'oyenteUid', 'creadoEn'])
         && request.resource.data.keys().hasOnly(['profesionalUid', 'programaId', 'oyenteUid', 'creadoEn'])
         && request.resource.data.profesionalUid == request.auth.uid
@@ -449,6 +539,7 @@ service cloud.firestore {
         && (request.auth.uid == resource.data.profesionalUid
             || request.auth.uid == resource.data.oyenteUid);
       allow create: if request.auth != null
+        && esCuentaProfesional()
         && request.resource.data.keys().hasAll(['profesionalUid', 'audioId', 'oyenteUid', 'creadoEn'])
         && request.resource.data.keys().hasOnly(['profesionalUid', 'audioId', 'oyenteUid', 'creadoEn'])
         && request.resource.data.profesionalUid == request.auth.uid
@@ -465,34 +556,239 @@ service cloud.firestore {
         && request.auth.uid == resource.data.profesionalUid;
     }
 
-    // vinculos/{profesionalUid}_{oyenteUid}. Cada parte lee los suyos. Por
-    // ahora se crean a mano en la consola (las invitaciones llegarán
-    // después); desde la app el profesional solo puede pausar o reanudar.
+    // ---------- Enlace de invitación ----------
+    // Un enlace por profesional: www.getneuroaudio.com/i/{token}. El token
+    // es una parte del nombre y 20 caracteres al azar (no se puede adivinar):
+    // «lucia-Ab3dE…» o, sin nombre, solo la parte al azar.
+    function tokenInvitacionValido(token) {
+      return token is string
+        && token.matches('^([a-z0-9]{1,20}-)?[A-Za-z0-9]{20}$');
+    }
+
+    // Correos que un profesional puede tener en su lista, como mucho
+    // (MAX_INVITADOS en src/features/invitaciones/modelo.ts).
+    function maxInvitados() {
+      return 500;
+    }
+
+    // invitaciones/{profesionalUid}: el token del enlace actual y cuántos
+    // correos tiene en su lista (invitados; ultimoCorreo, el último que se
+    // añadió o quitó, ata cada cambio de la cuenta a su correo). Solo lo lee
+    // y lo escribe su profesional. Se crea a la vez que su enlace; al
+    // cambiarlo, el enlace viejo se borra en la misma escritura (deja de
+    // servir al momento). No se borra.
+    match /invitaciones/{profesionalUid} {
+      allow read: if request.auth != null && request.auth.uid == profesionalUid;
+      allow create: if request.auth != null
+        && esCuentaProfesional()
+        && request.auth.uid == profesionalUid
+        && request.resource.data.keys().hasAll(['token', 'creadoEn'])
+        && request.resource.data.keys().hasOnly(['token', 'creadoEn', 'invitados', 'ultimoCorreo'])
+        && request.resource.data.get('invitados', 0) == 0
+        && request.resource.data.get('ultimoCorreo', null) == null
+        && tokenInvitacionValido(request.resource.data.token)
+        && request.resource.data.creadoEn == request.time
+        && getAfter(/databases/$(database)/documents/enlacesInvitacion/$(request.resource.data.token)).data.profesionalUid == profesionalUid;
+      allow update: if request.auth != null
+        && esCuentaProfesional()
+        && request.auth.uid == profesionalUid
+        && request.resource.data.keys().hasAll(['token', 'creadoEn'])
+        && request.resource.data.keys().hasOnly(['token', 'creadoEn', 'invitados', 'ultimoCorreo'])
+        && (
+          // Cambiar el enlace: el viejo se borra en la misma escritura.
+          (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['token', 'creadoEn'])
+            && tokenInvitacionValido(request.resource.data.token)
+            && request.resource.data.token != resource.data.token
+            && request.resource.data.creadoEn == request.time
+            && getAfter(/databases/$(database)/documents/enlacesInvitacion/$(request.resource.data.token)).data.profesionalUid == profesionalUid
+            && !existsAfter(/databases/$(database)/documents/enlacesInvitacion/$(resource.data.token)))
+          // Contar un correo añadido o quitado de su lista, en la misma
+          // escritura que lo añade o lo quita.
+          || (request.resource.data.diff(resource.data).affectedKeys().hasOnly(['invitados', 'ultimoCorreo'])
+            && cuentaDeInvitadosValida(profesionalUid))
+        );
+      allow delete: if false;
+    }
+
+    function cuentaDeInvitadosValida(profesionalUid) {
+      let antes = resource.data.get('invitados', 0);
+      let ahora = request.resource.data.invitados;
+      let entrada = /databases/$(database)/documents/invitados/$(profesionalUid + '__' + request.resource.data.ultimoCorreo);
+      return ahora is int
+        && request.resource.data.ultimoCorreo is string
+        && ((ahora == antes + 1 && ahora <= maxInvitados()
+              && !exists(entrada) && existsAfter(entrada))
+            || (ahora == antes - 1 && ahora >= 0
+              && exists(entrada) && !existsAfter(entrada)));
+    }
+
+    // enlacesInvitacion/{token}: la copia mínima que enseña la página de
+    // invitación, también sin sesión: nombre, frase y, si hay foto, el id de
+    // la foto principal copiada a Storage (invitaciones/{token}/foto). Se
+    // lee UN documento conociendo su token; listarlos, nunca. Solo lo
+    // escribe su profesional, y solo se borra al cambiar el enlace.
+    function enlaceInvitacionValido() {
+      let d = request.resource.data;
+      let campos = ['profesionalUid', 'nombre', 'frase', 'foto', 'creadoEn', 'actualizadoEn'];
+      return d.keys().hasAll(campos) && d.keys().hasOnly(campos)
+        && d.profesionalUid == request.auth.uid
+        && d.nombre is string && d.nombre.size() <= 80
+        && d.frase is string && d.frase.size() <= 160
+        && (d.foto == null
+            || (d.foto is string && d.foto.size() > 0 && d.foto.size() <= 64))
+        && d.actualizadoEn == request.time;
+    }
+
+    match /enlacesInvitacion/{token} {
+      allow get: if true;
+      allow list: if false;
+      allow create: if request.auth != null
+        && esCuentaProfesional()
+        && tokenInvitacionValido(token)
+        && enlaceInvitacionValido()
+        && request.resource.data.creadoEn == request.time
+        && getAfter(/databases/$(database)/documents/invitaciones/$(request.auth.uid)).data.token == token;
+      allow update: if request.auth != null
+        && esCuentaProfesional()
+        && resource.data.profesionalUid == request.auth.uid
+        && enlaceInvitacionValido()
+        && request.resource.data.creadoEn == resource.data.creadoEn;
+      allow delete: if request.auth != null
+        && resource.data.profesionalUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/invitaciones/$(request.auth.uid)).data.token != token;
+    }
+
+    // ---------- Lista de correos del profesional (invitados) ----------
+    // invitados/{profesionalUid}__{correo}: un correo que el profesional ha
+    // añadido a su lista (en minúsculas). Quien entra con ese correo
+    // (verificado) tiene acceso a su contenido al momento: crea él mismo su
+    // vínculo y anota su uid aquí (oyenteUid), en la misma escritura. Igual
+    // en los dos modos.
+    // - Solo el profesional añade y quita correos, contándolos en
+    //   invitaciones/{uid} (como mucho maxInvitados()).
+    // - Al quitar uno, si esa persona ya entró, su vínculo se borra en la
+    //   misma escritura: no puede quedar con acceso.
+    // - La lista entera solo la lee su profesional; cada persona solo ve las
+    //   entradas con su propio correo.
+    function correoDeLaCuenta() {
+      return request.auth.token.email.lower();
+    }
+
+    function correoVerificado() {
+      return request.auth.token.email is string
+        && request.auth.token.email_verified == true;
+    }
+
+    function correoValido(c) {
+      return c is string && c.size() >= 6 && c.size() <= 254
+        && c == c.lower()
+        && c.matches('^[^@/[:space:]]+@[^@/[:space:]]+[.][^@/[:space:]]+$');
+    }
+
+    match /invitados/{invitadoId} {
+      // Si aún no existe, su profesional puede comprobarlo (el id empieza
+      // por su uid): así sabe si un correo ya está antes de añadirlo.
+      allow read: if request.auth != null
+        && (resource == null
+              ? invitadoId.matches(request.auth.uid + '__.+')
+              : (resource.data.profesionalUid == request.auth.uid
+                 || (correoVerificado() && resource.data.correo == correoDeLaCuenta())));
+      allow create: if request.auth != null
+        && esCuentaProfesional()
+        && request.resource.data.keys().hasAll(['profesionalUid', 'correo', 'oyenteUid', 'creadoEn'])
+        && request.resource.data.keys().hasOnly(['profesionalUid', 'correo', 'oyenteUid', 'creadoEn'])
+        && request.resource.data.profesionalUid == request.auth.uid
+        && correoValido(request.resource.data.correo)
+        && invitadoId == request.auth.uid + '__' + request.resource.data.correo
+        && request.resource.data.oyenteUid == null
+        && request.resource.data.creadoEn == request.time
+        && getAfter(/databases/$(database)/documents/invitaciones/$(request.auth.uid)).data.invitados
+             == get(/databases/$(database)/documents/invitaciones/$(request.auth.uid)).data.get('invitados', 0) + 1
+        && getAfter(/databases/$(database)/documents/invitaciones/$(request.auth.uid)).data.ultimoCorreo == request.resource.data.correo;
+      // La persona de ese correo anota su uid al entrar, en la misma
+      // escritura que crea su vínculo. Nada más cambia.
+      allow update: if request.auth != null
+        && correoVerificado()
+        && resource.data.correo == correoDeLaCuenta()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['oyenteUid'])
+        && request.resource.data.oyenteUid == request.auth.uid
+        && (resource.data.oyenteUid == null || resource.data.oyenteUid == request.auth.uid)
+        && existsAfter(/databases/$(database)/documents/vinculos/$(resource.data.profesionalUid + '_' + request.auth.uid));
+      // Solo su profesional; contándolo, y sin dejar vínculo detrás.
+      allow delete: if request.auth != null
+        && resource.data.profesionalUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/invitaciones/$(request.auth.uid)).data.invitados
+             == get(/databases/$(database)/documents/invitaciones/$(request.auth.uid)).data.get('invitados', 0) - 1
+        && getAfter(/databases/$(database)/documents/invitaciones/$(request.auth.uid)).data.ultimoCorreo == resource.data.correo
+        && (resource.data.oyenteUid == null
+            || !existsAfter(/databases/$(database)/documents/vinculos/$(request.auth.uid + '_' + resource.data.oyenteUid)));
+    }
+
+    // vinculos/{profesionalUid}_{oyenteUid}. Cada parte lee los suyos, y
+    // cada una puede comprobar uno suyo aunque no exista: la persona, si el
+    // id acaba en su uid; el profesional, si empieza por el suyo.
     match /vinculos/{vinculoId} {
       allow read: if request.auth != null
-        && (request.auth.uid == resource.data.profesionalUid
-            || request.auth.uid == resource.data.oyenteUid);
-      // Solo su profesional, y una de estas dos cosas:
-      // - Pausar o reanudar (página «Oyentes»): solo el estado (entre activo
-      //   y pausado; otros estados futuros, como una baja del oyente, no se
-      //   pueden revertir) y la hora del cambio.
-      // - audiosBiblioteca: los audios de su Biblioteca que esta persona
-      //   puede oír (sus envíos y sus programas privados). storage.rules lo
-      //   mira aquí para no pasar de dos documentos por descarga. Como mucho
-      //   200, los que caben en la Biblioteca.
+        && (resource == null
+              ? (vinculoId.matches('.+_' + request.auth.uid)
+                 || vinculoId.matches(request.auth.uid + '_.+'))
+              : (request.auth.uid == resource.data.profesionalUid
+                 || request.auth.uid == resource.data.oyenteUid));
+      // Lo crea la propia persona, solo si su correo verificado está en la
+      // lista de ese profesional, y anota su uid en esa entrada en la misma
+      // escritura. Activo, con su nombre y su correo. Nadie más lo crea.
+      allow create: if request.auth != null
+        && correoVerificado()
+        && request.resource.data.keys().hasAll(['profesionalUid', 'oyenteUid', 'estado', 'creadoEn', 'oyenteNombre', 'oyenteEmail'])
+        && request.resource.data.keys().hasOnly(['profesionalUid', 'oyenteUid', 'estado', 'creadoEn', 'oyenteNombre', 'oyenteEmail'])
+        && request.resource.data.oyenteUid == request.auth.uid
+        && request.resource.data.profesionalUid is string
+        && request.resource.data.profesionalUid != request.auth.uid
+        && vinculoId == request.resource.data.profesionalUid + '_' + request.auth.uid
+        && request.resource.data.estado == 'activo'
+        && request.resource.data.creadoEn == request.time
+        && request.resource.data.oyenteEmail == correoDeLaCuenta()
+        && request.resource.data.oyenteNombre is string
+        && request.resource.data.oyenteNombre.size() <= 100
+        && (!('name' in request.auth.token) || request.resource.data.oyenteNombre == request.auth.token.name)
+        && getAfter(/databases/$(database)/documents/invitados/$(request.resource.data.profesionalUid + '__' + correoDeLaCuenta())).data.oyenteUid == request.auth.uid;
+      // Dos casos:
+      // - Su profesional, y una de estas dos cosas:
+      //   · Pausar o reanudar (página «Oyentes»): solo el estado (entre
+      //     activo y pausado; otros estados futuros, como una baja del oyente,
+      //     no se pueden revertir) y la hora del cambio.
+      //   · audiosBiblioteca: los audios de su Biblioteca que esta persona
+      //     puede oír (sus envíos y sus programas privados). storage.rules lo
+      //     mira aquí para no pasar de dos documentos por descarga. Como
+      //     mucho 200, los que caben en la Biblioteca.
+      // - La propia persona: solo su nombre, y solo para poner el actual de
+      //   su cuenta de Google (también en pausa). Nada más.
       allow update: if request.auth != null
+        && (
+          (esCuentaProfesional()
+            && request.auth.uid == resource.data.profesionalUid
+            && ((request.resource.data.diff(resource.data).affectedKeys()
+                   .hasOnly(['estado', 'estadoCambiadoEn'])
+                 && resource.data.estado in ['activo', 'pausado']
+                 && request.resource.data.estado in ['activo', 'pausado']
+                 && request.resource.data.estado != resource.data.estado
+                 && request.resource.data.estadoCambiadoEn == request.time)
+              || (request.resource.data.diff(resource.data).affectedKeys()
+                    .hasOnly(['audiosBiblioteca'])
+                  && request.resource.data.audiosBiblioteca is list
+                  && request.resource.data.audiosBiblioteca.size() <= 200)))
+          || (request.auth.uid == resource.data.oyenteUid
+            && 'name' in request.auth.token
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['oyenteNombre'])
+            && request.resource.data.oyenteNombre == request.auth.token.name)
+        );
+      // Solo su profesional, y solo si el correo de esa persona ya no está
+      // en su lista (al quitarlo, en la misma escritura; o un vínculo
+      // antiguo cuyo correo ya no está). Solo quita acceso, nunca lo da.
+      allow delete: if request.auth != null
         && request.auth.uid == resource.data.profesionalUid
-        && ((request.resource.data.diff(resource.data).affectedKeys()
-               .hasOnly(['estado', 'estadoCambiadoEn'])
-             && resource.data.estado in ['activo', 'pausado']
-             && request.resource.data.estado in ['activo', 'pausado']
-             && request.resource.data.estado != resource.data.estado
-             && request.resource.data.estadoCambiadoEn == request.time)
-          || (request.resource.data.diff(resource.data).affectedKeys()
-                .hasOnly(['audiosBiblioteca'])
-              && request.resource.data.audiosBiblioteca is list
-              && request.resource.data.audiosBiblioteca.size() <= 200));
-      allow create, delete: if false;
+        && resource.data.get('oyenteEmail', null) is string
+        && !existsAfter(/databases/$(database)/documents/invitados/$(request.auth.uid + '__' + resource.data.oyenteEmail.lower()));
     }
 
     // Nota privada del profesional sobre un oyente (página «Oyentes»). Fuera
@@ -503,6 +799,7 @@ service cloud.firestore {
       allow read, delete: if request.auth != null
         && request.auth.uid == profesionalUid;
       allow create, update: if request.auth != null
+        && esCuentaProfesional()
         && request.auth.uid == profesionalUid
         && request.resource.data.keys().hasAll(['texto', 'actualizadoEn'])
         && request.resource.data.keys().hasOnly(['texto', 'actualizadoEn'])

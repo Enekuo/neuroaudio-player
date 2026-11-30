@@ -25,6 +25,7 @@ import {
   guardarPerfil,
 } from '../../perfilProfesional/perfilService'
 import { borrarFoto } from '../../perfilProfesional/fotos/fotoService'
+import { sincronizarEnlace } from '../../invitaciones/invitacionService'
 import {
   enlacesParaEditar,
   normalizarEnlace,
@@ -210,6 +211,14 @@ function PerfilPage() {
       setGuardando(false)
       return
     }
+
+    // La página de invitación enseña el nombre, la frase y la foto nuevos
+    // (si ya hay enlace; si falla, no interrumpe nada).
+    void sincronizarEnlace(uid, {
+      nombre: final.nombre,
+      frase: final.frase,
+      fotoPrincipalId: final.fotoPrincipalId,
+    })
 
     // Con el perfil ya guardado, se borran los archivos de las fotos quitadas
     // (las que había antes y las subidas en esta edición que no se quedaron).

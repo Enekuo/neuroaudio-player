@@ -1,18 +1,21 @@
 import { Link } from 'react-router-dom'
+// Tamaño del logotipo (.na-hero__logo), el mismo que en el menú de la portada.
+import '../../styles/landing-hero.css'
+import LogoNeuroAudio from './LogoNeuroAudio'
 
 /**
- * Menú de las páginas secundarias de la landing (/legal/*, /contacto): el
- * logo vuelve a la portada y, a la derecha, «Iniciar sesión» y «Empezar gratis».
- * Con `claro`, el logo para fondo claro (letras oscuras).
+ * Menú de /contacto: el logotipo oficial (el mismo de la portada) vuelve a
+ * la portada y, a la derecha, «Iniciar sesión» y «Empezar gratis».
  */
-function NavSimple({ claro = false }: { claro?: boolean }) {
+function NavSimple() {
   return (
     <nav className="na-nav">
-      <Link to="/" className="na-nav__logo" aria-label="NeuroAudio, inicio">
-        <img
-          src={claro ? '/images/logo_claro.png' : '/images/logo_1.png'}
-          alt="NeuroAudio"
-        />
+      <Link
+        to="/"
+        className="na-nav__logo na-hero__logo"
+        aria-label="NeuroAudio, inicio"
+      >
+        <LogoNeuroAudio />
       </Link>
       <div className="na-nav__actions">
         <Link to="/login" className="na-login">

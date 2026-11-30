@@ -1,6 +1,7 @@
 import { Outlet } from 'react-router-dom'
 import MenuLateral from '../features/library/components/MenuLateral'
 import Reproductor from '../features/player/components/Reproductor'
+import AvisoDeAcceso from '../features/invitaciones/AvisoDeAcceso'
 
 function MainLayout() {
   return (
@@ -12,6 +13,7 @@ function MainLayout() {
         </div>
         <Reproductor />
       </main>
+      <AvisoDeAcceso />
     </div>
   )
 }

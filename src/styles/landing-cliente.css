@@ -24,7 +24,7 @@
 
 .na-cliente {
   width: calc(100% - 2 * clamp(20px, 7vw, 120px));
-  max-width: 1200px;
+  max-width: 1160px;
   margin: clamp(8px, 1.5vw, 20px) auto;
   border-radius: clamp(24px, 3.6vw, 52px);
   isolation: isolate;
@@ -66,7 +66,7 @@
 
 /* Marco del móvil (HTML/CSS, sin imágenes). Todo se escala con --ancho. */
 .na-cliente__telefono {
-  --ancho: clamp(196px, 19.5vw, 260px);
+  --ancho: clamp(192px, 16.5vw, 224px);
   --bisel: calc(var(--ancho) * 0.034);
   --radio: calc(var(--ancho) * 0.165);
   position: relative;
@@ -144,10 +144,10 @@
 
 /* ----- Texto ----- */
 .landing-root.landing-root .na-cliente__titulo {
-  margin: 0 0 22px;
+  margin: 0 0 18px;
   font-family: 'Poppins', system-ui, sans-serif;
   font-weight: 600;
-  font-size: clamp(28px, 3.5vw, 48px);
+  font-size: clamp(26px, 3vw, 42px);
   line-height: 1.1;
   letter-spacing: -0.02em;
   color: var(--na-ink);
@@ -155,9 +155,9 @@
 }
 
 .landing-root.landing-root .na-cliente__lead {
-  margin: 0 0 34px;
+  margin: 0 0 28px;
   max-width: 34em;
-  font-size: clamp(15.5px, 1.3vw, 18px);
+  font-size: clamp(15px, 1.15vw, 16.5px);
   line-height: 1.6;
   color: var(--na-muted);
 }
@@ -167,7 +167,7 @@
   margin: 0;
   padding: 0;
   display: grid;
-  gap: 18px;
+  gap: 15px;
 }
 
 .na-cliente__lineas li {
@@ -177,7 +177,7 @@
 }
 
 .landing-root.landing-root .na-cliente__lineas li {
-  font-size: clamp(14.5px, 1.2vw, 16.5px);
+  font-size: clamp(14px, 1.07vw, 15.5px);
   line-height: 1.5;
   color: var(--na-ink);
 }
@@ -204,8 +204,14 @@
    espacio se mide hasta ellos: el mismo arriba y abajo. */
 @media (min-width: 901px) {
   .na-cliente {
-    padding-top: clamp(56px, 6.2vw, 88px);
-    padding-bottom: clamp(56px, 6.2vw, 88px);
+    padding-top: clamp(40px, 4.1vw, 59px);
+    padding-bottom: clamp(40px, 4.1vw, 59px);
+  }
+
+  /* El móvil, un poco más abajo que el centro (sin cambiar el alto de la
+     tarjeta ni su animación de entrada). */
+  .na-cliente__telefono {
+    top: clamp(10px, 1.1vw, 16px);
   }
 }
 

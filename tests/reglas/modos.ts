@@ -24,10 +24,17 @@ export const MODOS = [
 // Las mismas reglas, en su versión PROPUESTA (reglas/propuestas), en los dos
 // modos: para los tests de lo que aún no se ha adoptado.
 export const MODOS_PROPUESTA = [
-  { nombre: 'todos', firestore: 'reglas/propuestas/firestore.todos.rules' },
+  {
+    nombre: 'todos',
+    todos: true,
+    firestore: 'reglas/propuestas/firestore.todos.rules',
+    storage: 'reglas/propuestas/storage.todos.rules',
+  },
   {
     nombre: 'solo vinculados',
+    todos: false,
     firestore: 'reglas/propuestas/firestore.solo-vinculados.rules',
+    storage: 'reglas/propuestas/storage.solo-vinculados.rules',
   },
 ] as const
 

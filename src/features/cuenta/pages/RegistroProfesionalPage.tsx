@@ -206,7 +206,7 @@ function RegistroProfesionalPage() {
         <Escalon i={i++}>
           <div className="registro__campo">
             <label htmlFor={ids.nombre} className="registro__etiqueta">
-              Nombre profesional
+              Nombre
             </label>
             <input
               id={ids.nombre}

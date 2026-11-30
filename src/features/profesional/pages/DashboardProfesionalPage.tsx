@@ -25,6 +25,7 @@ import {
 } from '../dashboard/modelo'
 import { useNombreProfesional } from '../dashboard/useNombreProfesional'
 import { animacionEntrada, animacionFundido } from '../theme/movimiento'
+import { abrirPanelUtilidad } from '../layouts/utilidades'
 
 type TarjetaResumen = {
   clave: ClaveConteo
@@ -98,6 +99,7 @@ function DashboardProfesionalPage() {
   const ir = (accion: AccionPaso) => {
     if (accion.tipo === 'subirAudio') subirAudio()
     else if (accion.tipo === 'crearPrograma') crearPrograma()
+    else if (accion.tipo === 'invitar') abrirPanelUtilidad('invitar')
     else navigate(accion.destino)
   }
 

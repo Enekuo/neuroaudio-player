@@ -15,14 +15,18 @@ import DarkModeOutlined from '@mui/icons-material/DarkModeOutlined'
 import LightModeOutlined from '@mui/icons-material/LightModeOutlined'
 import HelpOutlineOutlined from '@mui/icons-material/HelpOutlineOutlined'
 import HeadsetMicOutlined from '@mui/icons-material/HeadsetMicOutlined'
+import LinkRounded from '@mui/icons-material/LinkRounded'
 import {
   ANCHO_BARRA_UTILIDADES,
   ANCHO_PANEL_UTILIDAD,
+  EVENTO_ABRIR_UTILIDAD,
+  TITULO_PANEL,
   alternarPanel,
   type PanelUtilidad,
 } from './utilidades'
 import PanelAyuda from '../ayuda/PanelAyuda'
 import PanelSoporte from '../soporte/PanelSoporte'
+import PanelInvitar from '../invitar/PanelInvitar'
 import { useModoColor } from '../theme/modoColor'
 
 // Botón de icono de la barra (estilo consola de Firebase): círculo de 40 px
@@ -74,8 +78,8 @@ type Props = {
 
 /**
  * Utilidades del panel profesional (estilo consola de Firebase): avatar,
- * Ayuda y Soporte arriba, y el cambio claro/oscuro abajo. Ayuda y
- * Soporte abren un panel a la derecha (a la izquierda de la barra en
+ * Ayuda, Soporte e Invitar arriba, y el cambio claro/oscuro abajo. Cada
+ * uno abre un panel a la derecha (a la izquierda de la barra en
  * escritorio; todo el ancho en móvil). De momento, solo con «Próximamente».
  */
 function BarraUtilidades({ vertical, avatar, contenedorPanel }: Props) {
@@ -90,6 +94,7 @@ function BarraUtilidades({ vertical, avatar, contenedorPanel }: Props) {
   const botones = {
     ayuda: useRef<HTMLButtonElement>(null),
     soporte: useRef<HTMLButtonElement>(null),
+    invitar: useRef<HTMLButtonElement>(null),
   }
   const cerrarRef = useRef<HTMLButtonElement>(null)
   // Botón que abrió el panel: al cerrarlo, el foco vuelve a él.
@@ -118,6 +123,21 @@ function BarraUtilidades({ vertical, avatar, contenedorPanel }: Props) {
       }
     }
   }
+
+  // Otras partes del panel (el Dashboard) pueden abrir uno: si ya está
+  // abierto, se queda.
+  const pulsarRef = useRef(pulsar)
+  pulsarRef.current = pulsar
+  const abiertoRef = useRef(abierto)
+  abiertoRef.current = abierto
+  useEffect(() => {
+    const alPedir = (e: Event) => {
+      const panel = (e as CustomEvent<PanelUtilidad>).detail
+      if (panel && abiertoRef.current !== panel) pulsarRef.current(panel)
+    }
+    window.addEventListener(EVENTO_ABRIR_UTILIDAD, alPedir)
+    return () => window.removeEventListener(EVENTO_ABRIR_UTILIDAD, alPedir)
+  }, [])
 
   // Con el panel abierto: el foco va a «Cerrar» y Escape lo cierra.
   useEffect(() => {
@@ -178,7 +198,7 @@ function BarraUtilidades({ vertical, avatar, contenedorPanel }: Props) {
     </Tooltip>
   )
 
-  const titulo = mostrado === 'soporte' ? 'Soporte' : 'Ayuda'
+  const titulo = TITULO_PANEL[mostrado ?? 'ayuda']
   const conPortal = (panel: ReactNode) =>
     contenedorPanel ? createPortal(panel, contenedorPanel) : panel
 
@@ -221,6 +241,7 @@ function BarraUtilidades({ vertical, avatar, contenedorPanel }: Props) {
         </Box>
         {boton('ayuda', 'Ayuda', <HelpOutlineOutlined />)}
         {boton('soporte', 'Soporte', <HeadsetMicOutlined />)}
+        {boton('invitar', 'Invitar', <LinkRounded />)}
         {vertical && <Box sx={{ flexGrow: 1 }} />}
         {modoOscuro}
       </Box>
@@ -311,7 +332,11 @@ function BarraUtilidades({ vertical, avatar, contenedorPanel }: Props) {
             )}
             <IconButton
               ref={cerrarRef}
-              aria-label={`Cerrar ${titulo.toLowerCase()}`}
+              aria-label={
+                mostrado === 'invitar'
+                  ? 'Cerrar invitar'
+                  : `Cerrar ${titulo.toLowerCase()}`
+              }
               onClick={cerrar}
               sx={cerrarSx}
             >
@@ -322,6 +347,8 @@ function BarraUtilidades({ vertical, avatar, contenedorPanel }: Props) {
 
           {mostrado === 'soporte' ? (
             <PanelSoporte />
+          ) : mostrado === 'invitar' ? (
+            <PanelInvitar />
           ) : (
             <PanelAyuda
               key={aperturasAyuda}

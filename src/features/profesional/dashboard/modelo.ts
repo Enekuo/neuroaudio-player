@@ -100,6 +100,7 @@ export type AccionPaso =
   | { tipo: 'ruta'; destino: string }
   | { tipo: 'subirAudio' }
   | { tipo: 'crearPrograma' }
+  | { tipo: 'invitar' }
 
 export type PasoInicial = {
   id: 'perfil' | 'audio' | 'oyente' | 'programa'
@@ -111,8 +112,7 @@ export type PasoInicial = {
 
 /**
  * Los 4 «Primeros pasos», con datos reales (no se guarda nada nuevo).
- * «Invita a tu primer oyente» no lleva enlace: hoy no se puede añadir un
- * oyente desde el panel (los vínculos no se crean desde la app).
+ * «Invita a tu primer oyente» abre el panel «Invitar» (su enlace).
  */
 export function primerosPasos(
   perfil: Parameters<typeof perfilCompleto>[0],
@@ -138,7 +138,7 @@ export function primerosPasos(
       id: 'oyente',
       texto: 'Invita a tu primer oyente',
       hecho: conteos.vinculosTotales > 0,
-      accion: null,
+      accion: { texto: 'Invitar', destino: { tipo: 'invitar' } },
     },
     {
       id: 'programa',

@@ -95,6 +95,17 @@ export function rellenarDatosEmpresa(texto: string, empresa = EMPRESA) {
   return resultado
 }
 
+/**
+ * Separa la frase «Última actualización: …» del principio (va debajo del
+ * título) del resto del texto, sin cambiar ninguna palabra. Si el texto no
+ * empieza así, fecha vacía y el texto entero.
+ */
+export function separarFecha(texto: string) {
+  const m = texto.match(/^\s*(Última actualización:[^\n]*?\.)(?=\s|$)[ \t]*/)
+  if (!m) return { fecha: '', resto: texto }
+  return { fecha: m[1], resto: texto.slice(m[0].length) }
+}
+
 /** Los huecos que quedan por rellenar: «[fecha]», «[ ]»… */
 export const huecosPendientes = (texto: string) =>
   texto.match(/\[[^\]]*\]/g) ?? []

@@ -38,7 +38,7 @@ describe('validarRegistroProfesional', () => {
   })
 
   it('nombre profesional: obligatorio, de 2 a 80 caracteres (sin contar espacios de los lados)', () => {
-    expect(errores({ nombre: '   ' }).nombre).toBe('Escribe tu nombre profesional.')
+    expect(errores({ nombre: '   ' }).nombre).toBe('Escribe tu nombre.')
     expect(errores({ nombre: ' L ' }).nombre).toBe('Escribe al menos 2 caracteres.')
     expect(errores({ nombre: 'Lu' }).nombre).toBeUndefined()
     expect(errores({ nombre: 'x'.repeat(80) }).nombre).toBeUndefined()

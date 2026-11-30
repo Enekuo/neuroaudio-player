@@ -3,8 +3,8 @@
    «Para profesionales», preguntas frecuentes, planes y pie. La portada
    tiene su versión clara en global.css (.na-hero) y la sección del móvil
    («Tus audios, directos al móvil de tu cliente») sigue oscura a propósito.
-   Todo bajo .na-landing (solo la tiene la página de la landing): el mismo
-   pie en /legal/* y /contacto sigue oscuro.
+   Todo bajo .na-landing (solo la tiene la página de la landing); el pie,
+   también en /legal/* (.na-legal). En /contacto sigue oscuro.
      Fondo #f8f9fa / #ffffff · textos #202124 · secundarios y enlaces
      #5f6368 · notas #80868b · acento #3461ff (botón: texto #ffffff) ·
      botón con borde #ffffff + #dadce0 · chips #e8f0fe + #3461ff ·
@@ -81,7 +81,8 @@
 }
 
 /* ----- Pie ----- */
-.na-landing .na-footer {
+.na-landing .na-footer,
+.na-legal .na-footer {
   --na-bg: #ffffff;
   --na-ink: #202124;
   --na-muted: #5f6368;
@@ -91,11 +92,13 @@
 }
 
 /* Azul liso: con el degradado, el blanco se leía poco en su lado claro. */
-.na-landing .na-footer__cta {
+.na-landing .na-footer__cta,
+.na-legal .na-footer__cta {
   background: #3461ff;
   color: #ffffff;
 }
 
-.na-landing .na-footer__lang {
+.na-landing .na-footer__lang,
+.na-legal .na-footer__lang {
   color: #202124;
 }

@@ -137,7 +137,8 @@ describe('/registro/profesional', () => {
     expect(t).toContain('2 Entrar con Google')
     expect(html).toMatch(/Crea tu cuenta <em>profesional<\/em>/)
     expect(t).toContain('Gratis para empezar. Te llevará menos de un minuto.')
-    expect(t).toContain('Nombre profesional')
+    expect(html).toMatch(/>\s*Nombre\s*<\/label>/)
+    expect(t).not.toContain('Nombre profesional')
     expect(t).toContain('Es el nombre que verán tus clientes. Podrás cambiarlo después.')
     expect(t).toContain('¿A qué te dedicas?')
     for (const d of ['Hipnosis', 'Meditación', 'Coaching', 'Psicología', 'Otro']) {
@@ -254,7 +255,7 @@ describe('botones de la landing', () => {
 
   it('menú: «Iniciar sesión» → /login; «Empezar gratis» → registro del profesional', () => {
     for (const archivo of [
-      '../../components/landing/HeroSection.tsx',
+      '../../components/landing/NavLanding.tsx',
       '../../components/landing/NavSimple.tsx',
     ]) {
       const codigo = fuente(archivo)

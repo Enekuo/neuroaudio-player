@@ -188,7 +188,8 @@ describe.each(MODOS)('modo «$nombre»', (modo) => {
       )
     })
 
-    it('nadie crea ni borra vínculos desde la app', async () => {
+    // Crear y quitar vínculos va con la lista de correos (invitaciones.test.ts).
+    it('el profesional no crea vínculos; la persona no borra el suyo', async () => {
       await assertFails(
         setDoc(doc(como(PRO), vinculo('nuevo')), {
           profesionalUid: PRO,
@@ -197,8 +198,12 @@ describe.each(MODOS)('modo «$nombre»', (modo) => {
           creadoEn: serverTimestamp(),
         }),
       )
-      await assertFails(deleteDoc(doc(como(PRO), vinculo(OYENTE))))
       await assertFails(deleteDoc(doc(como(OYENTE), vinculo(OYENTE))))
+    })
+
+    it('un vínculo cuyo correo no está en su lista, el profesional lo puede quitar (quitar acceso)', async () => {
+      await assertSucceeds(deleteDoc(doc(como(PRO), vinculo(OYENTE))))
+      await assertFails(deleteDoc(doc(como(OTRO_PRO), vinculo(EN_PAUSA))))
     })
 
     it('el correo del vínculo: lo leen el profesional y el propio oyente, nadie más', async () => {

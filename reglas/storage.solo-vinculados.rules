@@ -211,5 +211,28 @@ service firebase.storage {
         && esFotoReservada(uid, imagenId);
       allow delete: if request.auth != null && request.auth.uid == uid;
     }
+
+    // ---------- Foto de la página de invitación ----------
+    // invitaciones/{token}/foto: copia de la foto principal del profesional
+    // (la versión cuadrada) para la página /i/{token}, que se ve también sin
+    // sesión. La descarga cualquiera que conozca el token mientras ese enlace
+    // esté activo (exista enlacesInvitacion/{token} en Firestore); listar,
+    // nunca. Solo la sube o borra el profesional de ese enlace: solo imagen
+    // (WebP o JPEG), 3 MB como mucho. Al cambiar el enlace se borra.
+    // Igual en los dos modos.
+    function enlaceInvitacionDe(token) {
+      return firestore.get(/databases/(default)/documents/enlacesInvitacion/$(token)).data;
+    }
+
+    match /invitaciones/{token}/foto {
+      allow get: if firestore.exists(/databases/(default)/documents/enlacesInvitacion/$(token));
+      allow list: if false;
+      allow create, update: if request.auth != null
+        && enlaceInvitacionDe(token).profesionalUid == request.auth.uid
+        && request.resource.size <= 3 * 1024 * 1024
+        && request.resource.contentType.matches('image/(webp|jpeg)');
+      allow delete: if request.auth != null
+        && enlaceInvitacionDe(token).profesionalUid == request.auth.uid;
+    }
   }
 }

@@ -10,6 +10,7 @@ import {
   huecosPendientes,
   partesEnLinea,
   rellenarDatosEmpresa,
+  separarFecha,
 } from './formato'
 
 describe('documentos legales', () => {
@@ -77,6 +78,23 @@ describe('formato de los textos', () => {
     expect(
       rellenarDatosEmpresa(t, { razonSocial: 'Ejemplo S.L.', nif: 'B1' }),
     ).toBe('Titular: Ejemplo S.L.\nNIF o CIF: B1\nNIF B1, domicilio [ ]')
+  })
+
+  it('separa «Última actualización» del resto, sin cambiar el texto', () => {
+    expect(separarFecha('Última actualización: [fecha].\n\n### Uno')).toEqual({
+      fecha: 'Última actualización: [fecha].',
+      resto: '\n\n### Uno',
+    })
+    expect(
+      separarFecha('Última actualización: [fecha]. Responsable: X, a@b.es.\n\nMás'),
+    ).toEqual({
+      fecha: 'Última actualización: [fecha].',
+      resto: 'Responsable: X, a@b.es.\n\nMás',
+    })
+    expect(separarFecha('### Sin fecha')).toEqual({ fecha: '', resto: '### Sin fecha' })
+    for (const d of DOCUMENTOS_LEGALES) {
+      expect(separarFecha(d.texto).fecha).toMatch(/^Última actualización: /)
+    }
   })
 
   it('encuentra los huecos pendientes', () => {

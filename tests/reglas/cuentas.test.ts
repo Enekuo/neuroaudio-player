@@ -1,6 +1,6 @@
-// Tests de la PROPUESTA de tipos de cuenta (reglas/propuestas, en los dos
+// Tests de los tipos de cuenta (reglas/, en los dos
 // modos): users/{uid}.tipoCuenta y que las escrituras de profesional exijan
-// cuenta profesional. Al adoptarla, cambiar MODOS_PROPUESTA por MODOS.
+// cuenta profesional. Adoptadas en reglas/ (y en firestore.rules).
 // Necesitan los emuladores (y Java):
 //   npm run test:reglas
 import { readFileSync } from 'node:fs'
@@ -22,7 +22,7 @@ import {
   writeBatch,
 } from 'firebase/firestore'
 import { afterAll, beforeAll, beforeEach, describe, it } from 'vitest'
-import { MODOS_PROPUESTA } from './modos'
+import { MODOS } from './modos'
 
 let env: RulesTestEnvironment
 
@@ -199,7 +199,7 @@ const accionesDeProfesional = (uid: string) =>
     ],
   ] as const
 
-describe.each(MODOS_PROPUESTA)('propuesta, modo «$nombre»', (modo) => {
+describe.each(MODOS)('modo «$nombre»', (modo) => {
   beforeAll(async () => {
     env = await initializeTestEnvironment({
       projectId: 'demo-neuroaudio',

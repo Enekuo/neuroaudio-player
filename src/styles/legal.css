@@ -1,74 +1,93 @@
 /* ============================================================
-   Páginas legales (/legal/*): mismo fondo, colores, menú y pie que la
-   landing. Todo bajo .na-legal (solo existe en estas páginas).
+   Páginas legales (/legal/*): claras, como la landing. Su menú
+   (NavLanding), su pie (claro, en landing-claro.css) y el texto en una
+   columna de 760 px como máximo.
+   Solo modo claro. Todo bajo .na-legal (solo existe en estas páginas).
+     Fondo #f8f9fa · títulos #202124 · texto #3c4043 · secundario #5f6368 ·
+     acento y enlaces #3461ff · bordes #dadce0 · cabecera de tabla #f1f3f4.
    ============================================================ */
 .na-legal {
-  --na-bg: #070a13;
+  --na-bg: #f8f9fa;
   --na-accent: #3461ff;
-  --na-ink: #f5f6fa;
-  --na-muted: #9aa3b8;
-  --na-muted-2: #6c7590;
-  --na-line: #1c2438;
+  --na-ink: #202124;
+  --na-muted: #5f6368;
+  --na-muted-2: #80868b;
+  --na-line: #dadce0;
+  --legal-texto: #3c4043;
+  --legal-gutter: clamp(16px, 4vw, 48px);
   min-height: 100dvh;
   background: var(--na-bg);
-  color: var(--na-ink);
+  color: var(--legal-texto);
+  /* Nada se sale por los lados (las tablas se desplazan en su caja). */
+  overflow-x: clip;
 }
 
-.na-legal .na-nav {
-  border-bottom: 1px solid var(--na-line);
+/* Fondo y barra de desplazamiento claros (clase que pone LegalPage en
+   <html> mientras se ve). */
+html.na-legal-clara {
+  background-color: #f8f9fa;
+  scrollbar-color: rgba(32, 33, 36, 0.28) #f8f9fa;
 }
 
+/* Menú: mismos márgenes laterales que el texto en móvil. */
+.na-legal > .na-nav {
+  padding-left: var(--legal-gutter);
+  padding-right: var(--legal-gutter);
+}
+
+/* Foco con teclado: anillo azul visible en todos los enlaces de la página. */
+.na-legal a:focus-visible {
+  outline: 2px solid var(--na-accent);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* ----- Documento ----- */
 .na-legal__contenido {
   max-width: 760px;
   margin: 0 auto;
-  padding: clamp(56px, 9vw, 112px) clamp(20px, 4vw, 48px)
-    clamp(72px, 10vw, 128px);
+  padding: clamp(40px, 6vw, 72px) var(--legal-gutter) clamp(72px, 9vw, 120px);
+  box-sizing: content-box;
 }
 
-.na-legal__eyebrow {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin: 0 0 18px;
-  font-size: 11.5px;
-  font-weight: 700;
-  letter-spacing: 0.16em;
-  text-transform: uppercase;
-  color: var(--na-muted);
-}
-
-.na-legal__eyebrow-dot {
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--na-accent);
+.na-legal__cabecera {
+  margin: 0 0 clamp(28px, 4vw, 40px);
+  padding-bottom: clamp(24px, 3vw, 32px);
+  border-bottom: 1px solid var(--na-line);
 }
 
 .landing-root.landing-root .na-legal__titulo {
-  margin: 0 0 20px;
+  margin: 0 0 10px;
   font-family: 'Poppins', system-ui, sans-serif;
   font-weight: 600;
-  font-size: clamp(28px, 3.9vw, 44px);
+  font-size: clamp(30px, 3.6vw, 40px);
   line-height: 1.15;
   letter-spacing: -0.02em;
   color: var(--na-ink);
   text-wrap: balance;
 }
 
+.landing-root.landing-root .na-legal__fecha {
+  margin: 0;
+  font-size: 14.5px;
+  line-height: 1.5;
+  color: var(--na-muted);
+}
+
 /* Texto legal: títulos, párrafos, listas y tablas. */
 .na-legal__cuerpo {
-  margin: 0 0 48px;
-  color: var(--na-muted);
+  color: var(--legal-texto);
 }
 
 .landing-root.landing-root .na-legal__cuerpo p,
 .landing-root.landing-root .na-legal__cuerpo li {
-  font-size: clamp(15.5px, 1.4vw, 17px);
+  font-size: clamp(16px, 1.2vw, 17px);
   line-height: 1.7;
+  color: var(--legal-texto);
 }
 
 .na-legal__cuerpo p {
-  margin: 0 0 16px;
+  margin: 0 0 18px;
 }
 
 .na-legal__cuerpo strong {
@@ -76,31 +95,48 @@
   color: var(--na-ink);
 }
 
+.na-legal__cuerpo a {
+  color: var(--na-accent);
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .landing-root.landing-root .na-legal__cuerpo h2 {
-  margin: 44px 0 14px;
+  margin: clamp(40px, 5vw, 52px) 0 14px;
   font-family: 'Poppins', system-ui, sans-serif;
   font-weight: 600;
-  font-size: clamp(19px, 1.8vw, 22px);
+  font-size: clamp(20px, 1.8vw, 22px);
   line-height: 1.3;
+  letter-spacing: -0.01em;
   color: var(--na-ink);
+}
+
+.landing-root.landing-root .na-legal__cuerpo > h2:first-child {
+  margin-top: 0;
 }
 
 .na-legal__cuerpo ul,
 .na-legal__cuerpo ol {
-  margin: 0 0 16px;
-  padding-left: 22px;
   display: grid;
-  gap: 8px;
+  gap: 10px;
+  margin: 0 0 20px;
+  padding-left: 22px;
+}
+
+.na-legal__cuerpo li {
+  padding-left: 4px;
 }
 
 .na-legal__cuerpo li::marker {
-  color: var(--na-accent);
+  color: var(--na-muted-2);
 }
 
-/* Tablas: con desplazamiento propio en móvil, sin mover la página. */
+/* Tablas: caja blanca con bordes finos y esquinas redondeadas; en pantallas
+   estrechas se desplazan de lado dentro de la caja, sin mover la página. */
 .na-legal__tabla {
-  margin: 8px 0 20px;
+  margin: 8px 0 24px;
   overflow-x: auto;
+  background: #ffffff;
   border: 1px solid var(--na-line);
   border-radius: 12px;
 }
@@ -113,18 +149,24 @@
 
 .landing-root.landing-root .na-legal__tabla th,
 .landing-root.landing-root .na-legal__tabla td {
-  padding: 12px 14px;
+  padding: 14px 16px;
   text-align: left;
   vertical-align: top;
   font-size: 14.5px;
-  line-height: 1.5;
+  line-height: 1.55;
+  color: var(--legal-texto);
   border-bottom: 1px solid var(--na-line);
 }
 
-.na-legal__tabla th {
+.landing-root.landing-root .na-legal__tabla th {
   font-weight: 600;
   color: var(--na-ink);
-  background: #0c1018;
+  background: #f1f3f4;
+}
+
+.na-legal__tabla th + th,
+.na-legal__tabla td + td {
+  border-left: 1px solid var(--na-line);
 }
 
 .na-legal__tabla tbody tr:last-child td {
@@ -133,33 +175,51 @@
 
 .na-legal__tabla td:first-child {
   min-width: 12em;
-  color: var(--na-ink);
-  overflow-wrap: break-word;
+  overflow-wrap: anywhere;
 }
 
-.na-legal__volver {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  font-size: 14px;
-  font-weight: 600;
-  color: var(--na-ink);
-  text-decoration: none;
-  border: 1px solid #2a3350;
-  border-radius: 999px;
-  padding: 10px 18px;
-  transition:
-    border-color 180ms ease,
-    background-color 180ms ease;
+/* ----- Entrada suave al cargar ----- */
+/* El menú baja 8 px (como en la portada); el título y el texto suben
+   12 px mientras aparecen, uno tras otro. */
+@keyframes na-legal-menu-in {
+  from {
+    opacity: 0;
+    transform: translateY(-8px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
-.na-legal__volver:hover {
-  border-color: var(--na-accent);
-  background: rgba(52, 97, 255, 0.08);
+@keyframes na-legal-in {
+  from {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
 }
 
+.na-legal > .na-nav {
+  animation: na-legal-menu-in 700ms var(--ease-out-strong, ease-out) both;
+}
+
+.na-legal__cabecera {
+  animation: na-legal-in 600ms var(--ease-out-strong, ease-out) 140ms both;
+}
+
+.na-legal__cuerpo {
+  animation: na-legal-in 600ms var(--ease-out-strong, ease-out) 220ms both;
+}
+
+/* Reducir animaciones (del sistema; el ajuste de la app ya las deja a 0). */
 @media (prefers-reduced-motion: reduce) {
-  .na-legal__volver {
-    transition: none;
+  .na-legal > .na-nav,
+  .na-legal__cabecera,
+  .na-legal__cuerpo {
+    animation: none;
   }
 }

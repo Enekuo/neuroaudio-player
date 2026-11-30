@@ -6357,7 +6357,7 @@ input[type='submit']:active,
 
 /* Botones de la portada sobre fondo claro (solo aquí: los mismos botones de
    otras secciones y páginas no cambian). */
-.na-hero .na-btn-primary,
+.na-nav--landing .na-btn-primary,
 .na-hero .na-cta-primary {
   color: #ffffff;
 }
