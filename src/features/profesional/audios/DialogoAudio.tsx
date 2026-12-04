@@ -34,7 +34,9 @@ import {
   actualizarAudio,
   borrarArchivoAudio,
   borrarPortadaAudio,
+  contarMiBiblioteca,
   crearAudio,
+  crearAudioGeneralEnBiblioteca,
   nuevoIdAudio,
   subirAudio,
   subirPortadaAudio,
@@ -49,6 +51,7 @@ import {
   carpetaDePortada,
   MAX_TAMANO_AUDIO,
   LIMITES_BIBLIOTECA,
+  MAX_NOTA_ENVIO,
   normalizarEtiqueta,
   normalizarEtiquetas,
   type AudioProfesional,
@@ -80,12 +83,22 @@ type DialogoAudioProps = {
   personal?: { oyentes: OyenteDelProfesional[]; destinatarioFijo?: string }
   /**
    * «Mis audios»: el audio va a la biblioteca privada del profesional (sin
-   * persona ni estado: nadie lo ve hasta que lo envía), con etiquetas por
+   * persona ni estado: nadie lo ve desde ahí), con etiquetas por
    * tema. `sugerencias`: las etiquetas que ya usa, para proponerlas.
    */
   biblioteca?: { sugerencias: string[] }
   /** Foto principal del profesional (para la portada «Foto del profesional»). */
   fotoPrincipalId?: string | null
+  /**
+   * «Para una persona» (su tarjeta): un audio nuevo para ella. Se guarda en
+   * la Biblioteca como «Hecho para» esa persona (el mismo archivo) y se le
+   * envía con una nota opcional (`onEnviar`, con sus accesos).
+   */
+  paraPersona?: {
+    oyenteUid: string
+    nombre: string
+    onEnviar: (audioId: string, nota: string) => Promise<void>
+  }
 }
 
 type EstadoSubida =
@@ -111,8 +124,16 @@ function DialogoAudio({
   personal,
   biblioteca,
   fotoPrincipalId = null,
+  paraPersona,
 }: DialogoAudioProps) {
   const enBiblioteca = Boolean(biblioteca)
+  const esNuevoPersonal = !audio && Boolean(paraPersona)
+  const esNuevoGeneral = !audio && !personal && !enBiblioteca && !esNuevoPersonal
+  // Un audio general nuevo, o uno nuevo para una persona, se guarda también
+  // en la Biblioteca (el mismo archivo): su archivo y su imagen van en la
+  // carpeta de la Biblioteca.
+  const carpetaBiblioteca = enBiblioteca || esNuevoGeneral || esNuevoPersonal
+  const [nota, setNota] = useState('')
   const theme = useTheme()
   const pantallaCompleta = useMediaQuery(theme.breakpoints.down('sm'))
   const esNuevo = !audio
@@ -138,7 +159,7 @@ function DialogoAudio({
   // original (la imagen es la misma en los dos sitios).
   const portadaEn = audio
     ? carpetaDePortada(audio)
-    : { audioId, biblioteca: enBiblioteca }
+    : { audioId, biblioteca: carpetaBiblioteca }
 
   // Portada que elige el profesional. Las imágenes subidas en este diálogo y
   // aún sin guardar se borran al guardar otra, al cerrar o al salir.
@@ -253,9 +274,24 @@ function DialogoAudio({
     }
   }
 
-  const elegir = (archivo: File | undefined) => {
+  const elegir = async (archivo: File | undefined) => {
     if (!archivo) return
     setError(null)
+    // Un general nuevo (o uno para una persona) también ocupa sitio en la
+    // Biblioteca: si está llena, no se sube.
+    if (esNuevoGeneral || esNuevoPersonal) {
+      try {
+        if ((await contarMiBiblioteca(uid)) >= LIMITES_BIBLIOTECA.audios) {
+          setSubida({
+            fase: 'error',
+            mensaje: `Tu biblioteca está llena (${LIMITES_BIBLIOTECA.audios} audios). Borra alguno para subir otro.`,
+          })
+          return
+        }
+      } catch {
+        // Si no se puede contar, se sube igual (el límite es de la app).
+      }
+    }
     setVistaPrevia(URL.createObjectURL(archivo))
     setSubida({ fase: 'subiendo', nombre: archivo.name, progreso: 0 })
 
@@ -265,7 +301,7 @@ function DialogoAudio({
       (progreso) =>
         setSubida((s) => (s.fase === 'subiendo' ? { ...s, progreso } : s)),
       audioId,
-      enBiblioteca,
+      carpetaBiblioteca,
     )
     subidaActual.current = nueva
     nueva.promesa
@@ -295,7 +331,7 @@ function DialogoAudio({
   const alSoltar = (evento: DragEvent<HTMLDivElement>) => {
     evento.preventDefault()
     setArrastrando(false)
-    elegir(evento.dataTransfer.files[0])
+    void elegir(evento.dataTransfer.files[0])
   }
 
   const tituloValido = titulo.trim().length > 0
@@ -320,7 +356,22 @@ function DialogoAudio({
       ...(enBiblioteca ? { etiquetas: normalizarEtiquetas(etiquetas) } : {}),
     }
     try {
-      if (esNuevo && subida.fase === 'subido') {
+      if (esNuevoPersonal && paraPersona && subida.fase === 'subido') {
+        // Primero el audio (las reglas lo miran al crear el envío) y después
+        // el envío con su nota y sus accesos.
+        await crearAudio(
+          uid,
+          subida.subido,
+          { ...datos, estado: 'publicado', etiquetas: [] },
+          ordenNuevo,
+          null,
+          true,
+          paraPersona.oyenteUid,
+        )
+        await paraPersona.onEnviar(subida.subido.audioId, nota.trim())
+      } else if (esNuevoGeneral && subida.fase === 'subido') {
+        await crearAudioGeneralEnBiblioteca(uid, subida.subido, datos, ordenNuevo)
+      } else if (esNuevo && subida.fase === 'subido') {
         await crearAudio(
           uid,
           subida.subido,
@@ -349,9 +400,11 @@ function DialogoAudio({
           ).catch(() => {}),
       )
       onCerrar(
-        enBiblioteca
+        esNuevoPersonal && paraPersona
+          ? `Enviado a ${paraPersona.nombre}. Ya lo tiene en «Para ti».`
+          : enBiblioteca
           ? esNuevo
-            ? 'Guardado en Biblioteca. Nadie lo ve hasta que lo envíes.'
+            ? 'Guardado en Biblioteca. Nadie lo ve todavía.'
             : 'Cambios guardados.'
           : personal
             ? estado === 'publicado'
@@ -384,7 +437,9 @@ function DialogoAudio({
     >
       <DialogTitle id="dialogo-audio-titulo">
         {esNuevo
-          ? enBiblioteca
+          ? paraPersona
+            ? `Subir audio para ${paraPersona.nombre}`
+            : enBiblioteca
             ? 'Subir a Biblioteca'
             : personal
               ? 'Subir audio para una persona'
@@ -400,6 +455,26 @@ function DialogoAudio({
               ? 'Este audio viene de Biblioteca: el título, la descripción, la imagen y la casilla de salud se guardan también allí.'
               : 'Este audio también está en Audios: el título, la descripción, la imagen y la casilla de salud se guardan también allí.'}
           </Typography>
+        )}
+        {paraPersona && esNuevo && (
+          <Alert severity="info" variant="outlined" sx={{ mt: 1 }}>
+            Para <strong>{paraPersona.nombre}</strong>. Solo esta persona lo
+            escuchará. Se guarda también en tu Biblioteca como «Hecho para{' '}
+            {paraPersona.nombre}».
+          </Alert>
+        )}
+        {paraPersona && esNuevo && (
+          <TextField
+            label={`Nota para ${paraPersona.nombre} (opcional)`}
+            value={nota}
+            onChange={(e) => setNota(e.target.value)}
+            multiline
+            minRows={2}
+            maxRows={6}
+            placeholder="Por ejemplo: escúchalo antes de dormir esta semana."
+            helperText={`${nota.length}/${MAX_NOTA_ENVIO} · La verá junto al audio. Puedes cambiarla después.`}
+            slotProps={{ htmlInput: { maxLength: MAX_NOTA_ENVIO } }}
+          />
         )}
         {personal &&
           (esNuevo && !personal.destinatarioFijo ? (
@@ -481,7 +556,7 @@ function DialogoAudio({
                 hidden
                 accept={ACEPTAR_AUDIO}
                 onChange={(e) => {
-                  elegir(e.target.files?.[0])
+                  void elegir(e.target.files?.[0])
                   e.target.value = ''
                 }}
               />
@@ -749,9 +824,16 @@ function DialogoAudio({
           Cancelar
         </Button>
         <Box sx={{ flex: 1 }} />
-        {enBiblioteca ? (
-          // En la biblioteca no hay borrador ni publicado: se guarda y, si
-          // acaso, se envía después.
+        {esNuevoPersonal ? (
+          <Button
+            variant="contained"
+            onClick={() => guardar('publicado')}
+            disabled={!listoParaGuardar}
+          >
+            Enviar
+          </Button>
+        ) : enBiblioteca ? (
+          // En la biblioteca no hay borrador ni publicado: solo se guarda.
           <Button
             variant="contained"
             onClick={() => guardar('publicado')}

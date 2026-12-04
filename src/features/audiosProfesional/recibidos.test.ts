@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { AudioProfesional, EnvioAudio } from './modelo'
 import {
+  generalesSinLosRecibidos,
   juntarParaTi,
   sinLosQueYaSonGenerales,
   vigilarRecibidos,
@@ -118,6 +119,19 @@ describe('vigilarRecibidos', () => {
   })
 })
 
+describe('generalesSinLosRecibidos', () => {
+  it('el general de un audio que le enviaste no se repite (va en «Para ti»)', () => {
+    const generales = [
+      audio('b1__general', { tipo: 'general', deMisAudios: 'b1' }),
+      audio('b2__general', { tipo: 'general', deMisAudios: 'b2' }),
+      audio('suelto', { tipo: 'general' }),
+    ]
+    expect(
+      generalesSinLosRecibidos(generales, [{ audio: audio('b1') }]).map((a) => a.id),
+    ).toEqual(['b2__general', 'suelto'])
+  })
+})
+
 describe('juntarParaTi', () => {
   it('mezcla personales y recibidos, del más reciente al más antiguo', () => {
     const personales = [
@@ -126,8 +140,8 @@ describe('juntarParaTi', () => {
     ]
     const recibidos = [
       // La fecha que cuenta es la del envío, no la del audio.
-      { audio: audio('r1'), recibidoEn: new Date(2026, 0, 3) },
-      { audio: audio('r2'), recibidoEn: new Date(2026, 0, 9) },
+      { audio: audio('r1'), recibidoEn: new Date(2026, 0, 3), nota: '' },
+      { audio: audio('r2'), recibidoEn: new Date(2026, 0, 9), nota: '' },
     ]
     expect(juntarParaTi(personales, recibidos).map((a) => a.id)).toEqual([
       'r2',

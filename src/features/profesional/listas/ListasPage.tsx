@@ -13,6 +13,7 @@ import type { ListaProfesional } from '../../listasProfesional/modelo'
 import { animacionPestana } from '../theme/movimiento'
 import PaginaPrograma from '../programas/PaginaPrograma'
 import ProgramasDelProfesional from '../programas/ProgramasDelProfesional'
+import { ProveedorAccesos } from './ContextoAccesos'
 import EditorLista from './EditorLista'
 import ListasDelProfesional from './ListasDelProfesional'
 
@@ -65,6 +66,7 @@ function ListasPage() {
   const datos: DatosListas = { uid, listas, audios, error }
 
   return (
+    <ProveedorAccesos uid={uid}>
     <Routes>
       <Route index element={<Cabecera pestana="listas" datos={datos} />} />
       <Route
@@ -78,6 +80,7 @@ function ListasPage() {
       <Route path="nueva" element={<EditorLista datos={datos} />} />
       <Route path=":listaId" element={<EditorLista datos={datos} />} />
     </Routes>
+    </ProveedorAccesos>
   )
 }
 
@@ -103,8 +106,8 @@ function Cabecera({
           Listas y programas
         </Typography>
         <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-          Agrupa tus audios en listas. Las publicadas las ven las personas que
-          tienen acceso a ti.
+          Agrupa tus audios en listas. Las publicadas las ven las personas para
+          quienes son: todos tus oyentes, algunos grupos o personas concretas.
         </Typography>
       </Box>
 

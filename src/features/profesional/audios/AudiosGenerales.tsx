@@ -51,7 +51,12 @@ import { escucharPerfil } from '../../perfilProfesional/perfilService'
 import { formatTime } from '../../library/utils/formatTime'
 import { animacionEntrada } from '../theme/movimiento'
 import DialogoElegirAudios from '../oyentes/DialogoElegirAudios'
+import QueueMusicOutlined from '@mui/icons-material/QueueMusicOutlined'
+import { escucharMisGrupos } from '../../grupos/grupoService'
+import type { Grupo } from '../../grupos/modelo'
 import DialogoAudio from './DialogoAudio'
+import DialogoListasDelAudio from './DialogoListasDelAudio'
+import { useEstadoMigracion } from '../migracion/estado'
 
 type Filtro = 'todos' | 'publicado' | 'borrador'
 
@@ -74,7 +79,13 @@ type Edicion = { audio?: AudioProfesional } | null
 function AudiosGenerales({ uid }: { uid: string }) {
   // Quién puede oír cada audio de Biblioteca: se mantiene al día (y se
   // repara lo anterior) mientras esta página está abierta.
-  useMantenerAccesos(uid)
+  const { datos: accesos } = useMantenerAccesos(uid)
+  const migracion = useEstadoMigracion()
+  const [grupos, setGrupos] = useState<Grupo[]>([])
+  useEffect(() => escucharMisGrupos(uid, setGrupos, () => setGrupos([])), [uid])
+  // «Listas y programas» de un audio (su ficha de listas).
+  const [listasDe, setListasDe] = useState<AudioProfesional | null>(null)
+  const [avisoListas, setAvisoListas] = useState<string | null>(null)
   const [audios, setAudios] = useState<AudioProfesional[] | null>(null)
   const [errorCarga, setErrorCarga] = useState(false)
   const [fotoPrincipalId, setFotoPrincipalId] = useState<string | null>(null)
@@ -543,6 +554,23 @@ function AudiosGenerales({ uid }: { uid: string }) {
 
   return (
     <Box>
+      {migracion.fase === 'copiando' && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          Pasando tus audios de antes a la Biblioteca ({migracion.hechos ?? 0} de{' '}
+          {migracion.total ?? 0}){migracion.esperando ? ', esperando un minuto' : ''}.
+          No cierres el panel: si lo cierras, sigue la próxima vez.
+        </Alert>
+      )}
+      {migracion.fase === 'hecho' && (migracion.sinSitio ?? 0) > 0 && (
+        <Alert severity="warning" sx={{ mb: 2 }}>
+          {migracion.sinSitio} audios de antes no caben en tu Biblioteca (está
+          llena). Siguen en Audios generales como hasta ahora.
+        </Alert>
+      )}
+      <Alert severity="info" variant="outlined" sx={{ mb: 2 }}>
+        Los audios generales los escuchan todos tus oyentes. Para darle un audio
+        solo a un grupo, añádelo a una lista de ese grupo.
+      </Alert>
       {contenido}
 
       <Menu
@@ -560,6 +588,18 @@ function AudiosGenerales({ uid }: { uid: string }) {
             <EditOutlined fontSize="small" />
           </ListItemIcon>
           Editar
+        </MenuItem>
+        <MenuItem
+          disabled={!accesos}
+          onClick={() => {
+            setListasDe(audioMenu ?? null)
+            setMenu(null)
+          }}
+        >
+          <ListItemIcon>
+            <QueueMusicOutlined fontSize="small" />
+          </ListItemIcon>
+          Listas y programas…
         </MenuItem>
         <MenuItem
           onClick={() => {
@@ -618,6 +658,23 @@ function AudiosGenerales({ uid }: { uid: string }) {
         </MenuItem>
       </Menu>
 
+      {listasDe && accesos && (
+        <DialogoListasDelAudio
+          uid={uid}
+          audio={listasDe}
+          accesos={accesos}
+          grupos={grupos}
+          onCerrar={() => setListasDe(null)}
+          onAviso={setAvisoListas}
+        />
+      )}
+      <Snackbar
+        open={avisoListas !== null}
+        autoHideDuration={3000}
+        onClose={() => setAvisoListas(null)}
+        message={avisoListas}
+      />
+
       {edicion && (
         <DialogoAudio
           uid={uid}
@@ -665,7 +722,8 @@ function AudiosGenerales({ uid }: { uid: string }) {
         <DialogoElegirAudios
           titulo="Añadir desde Biblioteca"
           explicacion="Se añaden publicados, al final de la lista. Siguen también en Biblioteca: título, descripción, imagen y salud serán los mismos en los dos sitios."
-          audios={biblioteca}
+          // Uno «Hecho para» una persona nunca va a Audios.
+          audios={biblioteca.filter((a) => !a.hechoPara)}
           yaLoTiene={yaEnAudios}
           varios
           accion="Añadir"

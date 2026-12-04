@@ -21,6 +21,7 @@ import { useNombreProfesional } from '../dashboard/useNombreProfesional'
 import LogoNeuroAudio from '../../../components/landing/LogoNeuroAudio'
 import { DASHBOARD_PROFESIONAL, SECCIONES_PROFESIONAL } from '../data/secciones'
 import { animacionEntrada, animacionFundido } from '../theme/movimiento'
+import { useMigraciones } from '../useMigraciones'
 import BarraUtilidades from './BarraUtilidades'
 import EnlacePanelOyente from './EnlacePanelOyente'
 import { ANCHO_BARRA_UTILIDADES } from './utilidades'
@@ -221,19 +222,23 @@ function AvatarCuenta() {
  * (Sin control de acceso todavía: cualquier usuario con sesión puede entrar.)
  */
 function ProfesionalLayout() {
+  // Pasos automáticos de los datos de antes (una vez por sesión).
+  useMigraciones()
   const [menuMovilAbierto, setMenuMovilAbierto] = useState(false)
   // Hueco fuera de la AppBar donde se pinta el panel de Ayuda/Soporte en móvil.
   const [huecoPanel, setHuecoPanel] = useState<HTMLDivElement | null>(null)
   const { pathname } = useLocation()
-  // Ajustes y «Listas y programas» cambian de pestaña cambiando de
-  // dirección: la página (título y pestañas) se queda y solo entra su
+  // Ajustes, «Listas y programas» y «Oyentes» cambian de pestaña cambiando
+  // de dirección: la página (título y pestañas) se queda y solo entra su
   // contenido, como en «Audios». (El editor de una lista es otra pantalla.)
   const sinBarra = pathname.replace(/\/+$/, '')
   const claveTransicion = pathname.startsWith('/profesional/ajustes')
     ? '/profesional/ajustes'
     : sinBarra === '/profesional/listas/programas'
       ? '/profesional/listas'
-      : sinBarra
+      : sinBarra === '/profesional/oyentes/grupos'
+        ? '/profesional/oyentes'
+        : sinBarra
   const seccionActual = SECCIONES_PROFESIONAL.find((seccion) =>
     pathname.startsWith(`/profesional/${seccion.path}`),
   )

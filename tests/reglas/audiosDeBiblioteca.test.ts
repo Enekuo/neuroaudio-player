@@ -178,6 +178,42 @@ describe.each(MODOS)('modo «$nombre»', (modo) => {
       await assertSucceeds(lote.commit())
     })
 
+    it('subirlo en Audios generales lo guarda también en la Biblioteca (mismo archivo): publicado o borrador', async () => {
+      // Lo que hace crearAudioGeneralEnBiblioteca: primero el de la
+      // Biblioteca y después, en una escritura, su general y la marca.
+      for (const [id, estado] of [
+        ['subido-pub', 'publicado'],
+        ['subido-bor', 'borrador'],
+      ] as const) {
+        const db = fs(PRO)
+        await assertSucceeds(
+          setDoc(doc(db, 'audiosProfesional', id), audio(id, { etiquetas: [] })),
+        )
+        const lote = writeBatch(db)
+        lote.set(
+          doc(db, 'audiosProfesional', `${id}__general`),
+          general({ deMisAudios: id, archivo: archivo(id), estado }),
+        )
+        lote.update(doc(db, 'audiosProfesional', id), {
+          enAudios: true,
+          publicoEnAudios: estado === 'publicado',
+          actualizadoEn: serverTimestamp(),
+        })
+        await assertSucceeds(lote.commit())
+      }
+    })
+
+    it('el general no se puede crear antes que su audio de la Biblioteca', async () => {
+      const db = fs(PRO)
+      const lote = writeBatch(db)
+      lote.set(
+        doc(db, 'audiosProfesional', 'a-la-vez__general'),
+        general({ deMisAudios: 'a-la-vez', archivo: archivo('a-la-vez') }),
+      )
+      lote.set(doc(db, 'audiosProfesional', 'a-la-vez'), audio('a-la-vez', { etiquetas: [] }))
+      await assertFails(lote.commit())
+    })
+
     it('id, origen y tamaño tienen que cuadrar', async () => {
       // Otro id que no es {B}__general.
       await assertFails(crearComo(PRO, 'otro-id', general()))

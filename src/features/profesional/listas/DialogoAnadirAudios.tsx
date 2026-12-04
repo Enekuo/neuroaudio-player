@@ -27,7 +27,7 @@ const normalizar = (texto: string) =>
   texto.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase()
 
 type DialogoAnadirAudiosProps = {
-  /** Todos los audios generales del profesional, en su orden. */
+  /** Los audios de su Biblioteca (sin los «Hecho para» una persona). */
   audios: AudioProfesional[]
   /** Los que ya están en la lista. */
   enLista: string[]
@@ -83,14 +83,14 @@ function DialogoAnadirAudios({
         {audios.length === 0 ? (
           <Box sx={{ py: 4, textAlign: 'center' }}>
             <Typography color="text.secondary">
-              Aún no has subido audios.
+              Aún no tienes audios en tu Biblioteca.
             </Typography>
             <Link
               component={EnlaceRouter}
-              to="/profesional/audios"
+              to="/profesional/mis-audios"
               sx={{ display: 'inline-block', mt: 1 }}
             >
-              Ir a Audios
+              Ir a Biblioteca
             </Link>
           </Box>
         ) : (

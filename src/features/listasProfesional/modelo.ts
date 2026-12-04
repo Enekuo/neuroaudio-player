@@ -47,9 +47,19 @@ export type ListaProfesional = {
   imagen: string | null
   /** Ids de audios del propio profesional, en orden. */
   audios: string[]
+  /**
+   * Para quién es: 'todos', 'algunos' (sus grupos y personas) o null (sin
+   * asignar: solo la ve el profesional). Las de antes, sin el campo, son null
+   * hasta que el panel las pasa a 'todos' (ver migrarListasSinPara).
+   */
+  para: ParaLista
+  /** Grupos que la tienen (con «para» 'algunos'). */
+  grupos: string[]
   creadoEn: Date | null
   actualizadoEn: Date | null
 }
+
+export type ParaLista = 'todos' | 'algunos' | null
 
 /** Lo que se guarda al crear o editar (el resto lo pone el servicio). */
 export type DatosLista = Pick<

@@ -14,6 +14,7 @@ import ModalCrearLista from '../../library/components/ModalCrearLista'
 import ModalSubirAudio from '../../library/components/ModalSubirAudio'
 import { usePlayer } from '../../player/context/PlayerContext'
 import FilaTusProfesionales from '../../perfilProfesional/vista/FilaTusProfesionales'
+import ParaTiInicio from '../../perfilProfesional/vista/ParaTiInicio'
 import EnlacePanelProfesional from '../../cambioDePanel/EnlacePanelProfesional'
 import { useEsProfesional } from '../../cambioDePanel/useEsProfesional'
 
@@ -309,6 +310,9 @@ function DashboardHome() {
             className="dashboard-home-page__hero-image"
           />
         </header>
+
+        {/* «Para ti»: lo que sus profesionales le han preparado solo a él, arriba del todo. */}
+        <ParaTiInicio />
 
         <div className="dashboard-promo-carousel">
           {isInviteBannerVisible ? (

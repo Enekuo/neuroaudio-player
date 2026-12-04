@@ -28,6 +28,8 @@ describe('oyenteDesdeVinculo', () => {
       creadoEn: new Date(2026, 0, 2),
       estadoCambiadoEn: new Date(2026, 9, 1),
       audiosBiblioteca: [],
+      listas: [],
+      grupos: [],
     })
   })
 
@@ -47,7 +49,19 @@ describe('oyenteDesdeVinculo', () => {
       creadoEn: null,
       estadoCambiadoEn: null,
       audiosBiblioteca: [],
+      listas: [],
+      grupos: [],
     })
+  })
+
+  it('inactivo (quitado de la lista) y sus grupos', () => {
+    const o = oyenteDesdeVinculo({
+      oyenteUid: 'a',
+      estado: 'inactivo',
+      grupos: ['g1', 'g1', 7, 'g2'],
+    })
+    expect(o?.estado).toBe('inactivo')
+    expect(o?.grupos).toEqual(['g1', 'g2'])
   })
 
   it('un estado desconocido cuenta como en pausa (no ve nada)', () => {
@@ -75,6 +89,8 @@ describe('ordenarOyentes', () => {
     creadoEn,
     estadoCambiadoEn: null,
     audiosBiblioteca: [],
+    listas: [],
+    grupos: [],
   })
 
   it('del más reciente al más antiguo; sin fecha, al final y por nombre', () => {

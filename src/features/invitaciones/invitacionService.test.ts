@@ -196,16 +196,101 @@ describe('añadir y quitar Gmails', () => {
     ])
   })
 
-  it('quitar a quien ya entró: también su vínculo, en la misma escritura (pierde el acceso al momento)', async () => {
+  it('quitar a quien ya entró: su vínculo pasa a inactivo en la misma escritura (pierde el acceso al momento, no se borra nada suyo)', async () => {
     f.docs.set('invitaciones/lucia', { token: 'T', invitados: 1 })
     f.docs.set('invitados/lucia__ana@gmail.com', { profesionalUid: 'lucia', correo: 'ana@gmail.com', oyenteUid: 'ana' })
     f.docs.set('vinculos/lucia_ana', { estado: 'pausado' })
     await s.quitarInvitado('lucia', 'ana@gmail.com')
     expect(ultimo('transaccion')).toEqual([
-      ['delete', 'vinculos/lucia_ana'],
+      ['update', 'vinculos/lucia_ana', { estado: 'inactivo', estadoCambiadoEn: 'HORA_SERVIDOR' }],
       ['delete', 'invitados/lucia__ana@gmail.com'],
       ['update', 'invitaciones/lucia', { invitados: 0, ultimoCorreo: 'ana@gmail.com' }],
     ])
+  })
+
+  it('añadir ya en un grupo: la entrada lleva el grupo y desde cuándo', async () => {
+    f.docs.set('invitaciones/lucia', { token: 'T', invitados: 0 })
+    await s.anadirInvitado('lucia', 'ana@gmail.com', ['g1'])
+    expect(ultimo('transaccion')[0]).toEqual(['set', 'invitados/lucia__ana@gmail.com', {
+      profesionalUid: 'lucia',
+      correo: 'ana@gmail.com',
+      oyenteUid: null,
+      creadoEn: 'HORA_SERVIDOR',
+      grupos: ['g1'],
+      gruposDesde: { g1: 'HORA_SERVIDOR' },
+    }])
+  })
+})
+
+describe('grupos de una persona', () => {
+  const FECHA = { segundos: 1 }
+
+  it('aún no ha entrado: solo su entrada; los que ya tenía conservan su fecha', async () => {
+    f.docs.set('invitados/lucia__ana@gmail.com', {
+      profesionalUid: 'lucia', correo: 'ana@gmail.com', oyenteUid: null,
+      grupos: ['g1'], gruposDesde: { g1: FECHA },
+    })
+    await s.cambiarGruposDeInvitado('lucia', 'ana@gmail.com', ['g1', 'g2'])
+    expect(ultimo('transaccion')).toEqual([
+      ['update', 'invitados/lucia__ana@gmail.com', {
+        grupos: ['g1', 'g2'],
+        gruposDesde: { g1: FECHA, g2: 'HORA_SERVIDOR' },
+      }],
+    ])
+  })
+
+  it('ya ha entrado: su vínculo cambia igual, en la misma escritura', async () => {
+    f.docs.set('invitados/lucia__ana@gmail.com', {
+      profesionalUid: 'lucia', correo: 'ana@gmail.com', oyenteUid: 'ana',
+      grupos: ['g1', 'g2'], gruposDesde: { g1: FECHA, g2: FECHA },
+    })
+    f.docs.set('vinculos/lucia_ana', { estado: 'activo' })
+    await s.cambiarGruposDeInvitado('lucia', 'ana@gmail.com', ['g2'])
+    const cambio = { grupos: ['g2'], gruposDesde: { g2: FECHA } }
+    expect(ultimo('transaccion')).toEqual([
+      ['update', 'vinculos/lucia_ana', cambio],
+      ['update', 'invitados/lucia__ana@gmail.com', cambio],
+    ])
+  })
+
+  it('añadir a un grupo a partir de lo guardado (no pisa otro cambio hecho a la vez)', async () => {
+    f.docs.set('invitados/lucia__ana@gmail.com', {
+      profesionalUid: 'lucia', correo: 'ana@gmail.com', oyenteUid: null,
+      grupos: ['g1', 'g2'], gruposDesde: { g1: FECHA, g2: FECHA },
+    })
+    await s.cambiarGruposDeInvitado('lucia', 'ana@gmail.com', (actuales) => [...actuales, 'g3'])
+    expect(ultimo('transaccion')).toEqual([
+      ['update', 'invitados/lucia__ana@gmail.com', {
+        grupos: ['g1', 'g2', 'g3'],
+        gruposDesde: { g1: FECHA, g2: FECHA, g3: 'HORA_SERVIDOR' },
+      }],
+    ])
+  })
+
+  it('con lo guardado ya en 10 grupos, uno más da error y no escribe nada', async () => {
+    const diez = Array.from({ length: 10 }, (_, i) => `g${i}`)
+    f.docs.set('invitados/lucia__ana@gmail.com', {
+      profesionalUid: 'lucia', correo: 'ana@gmail.com', oyenteUid: null, grupos: diez, gruposDesde: {},
+    })
+    await expect(
+      s.cambiarGruposDeInvitado('lucia', 'ana@gmail.com', (actuales) => [...actuales, 'g10']),
+    ).rejects.toThrow(/10 grupos/)
+    expect(f.escrituras).toEqual([])
+  })
+
+  it('quitar a quien está en pausa: también pasa a inactivo', async () => {
+    f.docs.set('invitaciones/lucia', { token: 'T', invitados: 1 })
+    f.docs.set('invitados/lucia__ana@gmail.com', { profesionalUid: 'lucia', correo: 'ana@gmail.com', oyenteUid: 'ana' })
+    f.docs.set('vinculos/lucia_ana', { estado: 'pausado' })
+    await s.quitarInvitado('lucia', 'ana@gmail.com')
+    expect(ultimo('transaccion')[0]).toEqual(['update', 'vinculos/lucia_ana', { estado: 'inactivo', estadoCambiadoEn: 'HORA_SERVIDOR' }])
+  })
+
+  it('más de 10 grupos, o un correo que ya no está: error y nada escrito', async () => {
+    const once = Array.from({ length: 11 }, (_, i) => `g${i}`)
+    await expect(s.cambiarGruposDeInvitado('lucia', 'ana@gmail.com', once)).rejects.toThrow(/10 grupos/)
+    await expect(s.cambiarGruposDeInvitado('lucia', 'ana@gmail.com', ['g1'])).rejects.toBeInstanceOf(s.ErrorLista)
+    expect(f.escrituras).toEqual([])
   })
 })
 
@@ -261,6 +346,34 @@ describe('acceso de quien está en una lista', () => {
     ])
   })
 
+  it('en un grupo: su vínculo lleva los mismos grupos que su entrada', async () => {
+    f.usuario = ANA
+    const FECHA = { segundos: 1 }
+    f.docs.set('invitados/lucia__ana.gil@gmail.com', {
+      profesionalUid: 'lucia', correo: 'ana.gil@gmail.com', oyenteUid: null,
+      grupos: ['g1'], gruposDesde: { g1: FECHA },
+    })
+    await s.activarMisAccesos()
+    expect(ultimo('lote')[0][2]).toMatchObject({ grupos: ['g1'], gruposDesde: { g1: FECHA } })
+  })
+
+  it('le quitaron y le han vuelto a añadir: reactiva su vínculo (recupera lo suyo) con los grupos de su entrada nueva', async () => {
+    f.usuario = ANA
+    entrada('lucia')
+    f.docs.set('vinculos/lucia_ana', { estado: 'inactivo', grupos: ['viejo'], creadoEn: 'ANTES' })
+    expect(await s.activarMisAccesos()).toEqual(['lucia'])
+    expect(ultimo('lote')).toEqual([
+      ['update', 'vinculos/lucia_ana', {
+        estado: 'activo',
+        estadoCambiadoEn: 'HORA_SERVIDOR',
+        oyenteNombre: 'Ana Gil',
+        grupos: [],
+        gruposDesde: {},
+      }],
+      ['update', 'invitados/lucia__ana.gil@gmail.com', { oyenteUid: 'ana' }],
+    ])
+  })
+
   it('ya con acceso: no se repite (ni sale el aviso otra vez)', async () => {
     f.usuario = ANA
     entrada('lucia', 'ana')
@@ -295,6 +408,9 @@ describe('acceso de quien está en una lista', () => {
     expect(await s.leerVinculo('lucia', 'ana')).toBe('activo')
     f.docs.set('vinculos/lucia_ana', { estado: 'pausado' })
     expect(await s.leerVinculo('lucia', 'ana')).toBe('pausado')
+    // Inactivo (ya no está en su lista): como si no tuviera vínculo.
+    f.docs.set('vinculos/lucia_ana', { estado: 'inactivo' })
+    expect(await s.leerVinculo('lucia', 'ana')).toBeNull()
   })
 
   it('enlace inactivo: la copia pública no existe', async () => {

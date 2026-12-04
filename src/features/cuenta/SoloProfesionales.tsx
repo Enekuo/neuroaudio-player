@@ -1,5 +1,6 @@
 import type { ReactNode } from 'react'
 import { Navigate } from 'react-router-dom'
+import CargaPantalla from '../../components/CargaPantalla'
 import { useTipoCuenta } from '../cambioDePanel/useEsProfesional'
 import { accesoAlPanel } from './tipoCuenta'
 
@@ -12,12 +13,7 @@ function SoloProfesionales({ children }: { children: ReactNode }) {
   const { tipo, cargando } = useTipoCuenta()
   const acceso = accesoAlPanel(cargando, tipo)
   if (acceso === 'esperar') {
-    return (
-      <div
-        aria-busy="true"
-        style={{ minHeight: '100dvh', background: '#f8f9fa' }}
-      />
-    )
+    return <CargaPantalla />
   }
   if (acceso === 'a-la-app') {
     return <Navigate to="/app" replace />

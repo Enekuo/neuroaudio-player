@@ -4,6 +4,7 @@
 // comprueban las reglas de Firestore (firestore.rules): si cambias uno,
 // cambia el otro.
 
+import { gruposDesdeCampo } from '../grupos/modelo'
 import type { Encuadre } from './fotos/encuadre'
 
 /** Fotos adicionales permitidas además de la principal (fácil de cambiar). */
@@ -95,7 +96,11 @@ export function perfilVacio(): PerfilProfesional {
 export type Vinculo = {
   profesionalUid: string
   oyenteUid: string
-  estado: 'activo' | 'pausado'
+  /**
+   * 'inactivo': su correo ya no está en la lista del profesional (sin acceso
+   * a nada; se guarda todo lo suyo por si vuelve).
+   */
+  estado: 'activo' | 'pausado' | 'inactivo'
   // Opcionales: hoy se escriben a mano en la consola (`creadoEn`, como
   // timestamp). `estadoCambiadoEn` lo pone el profesional al pausar o
   // reanudar (hora del servidor).
@@ -133,6 +138,10 @@ export type OyenteDelProfesional = {
    * privados), calculados por el panel (ver programasProfesional/accesos).
    */
   audiosBiblioteca: string[]
+  /** Las listas «para algunos» que tiene ella sola (para ver su imagen). */
+  listas: string[]
+  /** Sus grupos (los mismos que su entrada de la lista). */
+  grupos: string[]
 }
 
 const fecha = (valor: unknown) =>
@@ -152,7 +161,12 @@ export function oyenteDesdeVinculo(
   return {
     oyenteUid: datos.oyenteUid,
     nombre: typeof datos.oyenteNombre === 'string' ? datos.oyenteNombre : '',
-    estado: datos.estado === 'activo' ? 'activo' : 'pausado',
+    estado:
+      datos.estado === 'activo'
+        ? 'activo'
+        : datos.estado === 'inactivo'
+          ? 'inactivo'
+          : 'pausado',
     email:
       typeof datos.oyenteEmail === 'string' ? datos.oyenteEmail.trim() : '',
     creadoEn: fecha(datos.creadoEn),
@@ -162,6 +176,8 @@ export function oyenteDesdeVinculo(
           (a: unknown): a is string => typeof a === 'string',
         )
       : [],
+    listas: gruposDesdeCampo(datos.listas),
+    grupos: gruposDesdeCampo(datos.grupos),
   }
 }
 

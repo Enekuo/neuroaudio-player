@@ -3,6 +3,7 @@ import {
   deleteDoc,
   doc,
   getDoc,
+  getDocs,
   onSnapshot,
   query,
   serverTimestamp,
@@ -12,6 +13,8 @@ import {
   type DocumentData,
 } from 'firebase/firestore'
 import { db } from '../../lib/firebase'
+import { gruposDesdeCampo } from '../grupos/modelo'
+import type { Operacion } from '../programasProfesional/planEscritura'
 import type { Encuadre } from '../perfilProfesional/fotos/encuadre'
 import {
   adquirirImagenPrivada,
@@ -55,6 +58,8 @@ export function listaDesdeDocumento(
     audios: Array.isArray(d.audios)
       ? d.audios.filter((a: unknown): a is string => typeof a === 'string')
       : [],
+    para: d.para === 'todos' || d.para === 'algunos' ? d.para : null,
+    grupos: gruposDesdeCampo(d.grupos),
     creadoEn: fecha(d.creadoEn),
     actualizadoEn: fecha(d.actualizadoEn),
   }
@@ -87,8 +92,10 @@ export function escucharMisListas(
 }
 
 /**
- * Listas publicadas de un profesional, para un oyente con vínculo activo
- * (las reglas no dejan a nadie más), en vivo y por fecha de creación.
+ * Listas publicadas para todos de un profesional, para un oyente con vínculo
+ * activo (las reglas no dejan a nadie más), en vivo y por fecha de creación.
+ * El filtro por «para» es obligatorio: las reglas no dejan pedir listas sin
+ * él (podría haber listas de grupos que no son suyos).
  */
 export function escucharListasPublicadas(
   profesionalUid: string,
@@ -100,12 +107,40 @@ export function escucharListasPublicadas(
       collection(db, COLECCION),
       where('profesionalUid', '==', profesionalUid),
       where('estado', '==', 'publicado'),
+      where('para', '==', 'todos'),
     ),
     (snap) =>
       onListas(
         snap.docs
           .map((d) => listaDesdeDocumento(d.id, d.data()))
           .sort(porCreacion),
+      ),
+    (error) => onError?.(error),
+  )
+}
+
+/**
+ * Las personas sueltas de sus listas «para algunos» (accesosLista), para el
+ * panel: ids {listaId}__{oyenteUid}.
+ */
+export function escucharAccesosDeMisListas(
+  profesionalUid: string,
+  onAccesos: (accesos: { listaId: string; oyenteUid: string }[]) => void,
+  onError?: (error: Error) => void,
+) {
+  return onSnapshot(
+    query(
+      collection(db, 'accesosLista'),
+      where('profesionalUid', '==', profesionalUid),
+    ),
+    (snap) =>
+      onAccesos(
+        snap.docs.flatMap((d) => {
+          const { listaId, oyenteUid } = d.data()
+          return typeof listaId === 'string' && typeof oyenteUid === 'string'
+            ? [{ listaId, oyenteUid }]
+            : []
+        }),
       ),
     (error) => onError?.(error),
   )
@@ -160,6 +195,7 @@ export async function crearListaDePlantilla(
     profesionalUid,
     tipo: 'lista',
     plantillaId,
+    para: 'todos',
     ...camposEditables(datos, true),
     creadoEn: serverTimestamp(),
   })
@@ -198,9 +234,42 @@ export async function crearListaPropia(
     profesionalUid,
     tipo: 'lista',
     plantillaId: null,
+    para: 'todos',
     ...camposEditables(datos, false),
     creadoEn: serverTimestamp(),
   })
+}
+
+/**
+ * Migración (una vez): las listas de antes no tienen «para» y, con las
+ * reglas de los grupos, ningún oyente las vería. Se pasan a «para todos»,
+ * que es lo que eran. Solo con las reglas nuevas publicadas (las de antes no
+ * admiten el campo): si falla, se vuelve a intentar la próxima vez que se
+ * abre el panel. Devuelve cuántas ha pasado.
+ */
+export async function migrarListasSinPara(profesionalUid: string) {
+  const snap = await getDocs(
+    query(
+      collection(db, COLECCION),
+      where('profesionalUid', '==', profesionalUid),
+    ),
+  )
+  const sinPara = snap.docs.filter((d) => !('para' in d.data()))
+  // Una escritura por lista (como mucho 38): si una fallara, las demás se
+  // pasan igual, y la que falló se reintenta la próxima vez.
+  const resultados = await Promise.allSettled(
+    sinPara.map((d) =>
+      updateDoc(d.ref, { para: 'todos', actualizadoEn: serverTimestamp() }),
+    ),
+  )
+  const fallos = resultados.filter((r) => r.status === 'rejected')
+  if (fallos.length > 0) {
+    console.warn((fallos[0] as PromiseRejectedResult).reason)
+    throw new Error(
+      `No se pudieron pasar ${fallos.length} de ${sinPara.length} listas a «para todos»`,
+    )
+  }
+  return sinPara.length
 }
 
 export async function actualizarLista(
@@ -289,4 +358,102 @@ export function soltarImagenLista(
   imagenId: string,
 ) {
   soltarImagenPrivada(rutaImagenLista(profesionalUid, listaId, imagenId))
+}
+
+// ---------- Guardar con «para quién» (junto con sus accesos) ----------
+
+/** Error si ya existe una lista con ese id (al crear). */
+export async function comprobarListaNueva(listaId: string, plantillaId: string | null) {
+  if ((await getDoc(doc(db, COLECCION, listaId))).exists()) {
+    throw new ErrorLista(
+      plantillaId
+        ? 'Ya tienes una lista con esta plantilla.'
+        : 'Esa lista ya existe. Vuelve a intentarlo.',
+    )
+  }
+}
+
+/**
+ * La escritura de una lista nueva o editada, con su «para quién»
+ * (`para`, `grupos`), para guardarla junto con sus accesos
+ * (guardarConAccesos). No escribe nada.
+ */
+export function operacionGuardarLista(
+  profesionalUid: string,
+  listaId: string,
+  plantillaId: string | null,
+  existe: boolean,
+  datos: DatosLista,
+  para: { para: 'todos' | 'algunos'; grupos: string[] },
+): Operacion {
+  const campos = { ...camposEditables(datos, Boolean(plantillaId)), ...para }
+  return existe
+    ? { tipo: 'update', ruta: `${COLECCION}/${listaId}`, datos: campos }
+    : {
+        tipo: 'set',
+        ruta: `${COLECCION}/${listaId}`,
+        datos: {
+          profesionalUid,
+          tipo: 'lista',
+          plantillaId,
+          ...campos,
+          creadoEn: serverTimestamp(),
+        },
+      }
+}
+
+// ---------- App del oyente: listas de sus grupos y solo para él ----------
+
+/**
+ * Las listas publicadas de un profesional para los grupos de este oyente
+ * (las reglas solo dejan pedir las de sus grupos). Sin grupos, nada.
+ */
+export function escucharListasDeMisGrupos(
+  profesionalUid: string,
+  grupos: readonly string[],
+  onListas: (listas: ListaProfesional[]) => void,
+  onError?: (error: Error) => void,
+) {
+  if (grupos.length === 0) {
+    onListas([])
+    return () => {}
+  }
+  return onSnapshot(
+    query(
+      collection(db, COLECCION),
+      where('profesionalUid', '==', profesionalUid),
+      where('estado', '==', 'publicado'),
+      where('para', '==', 'algunos'),
+      where('grupos', 'array-contains-any', grupos.slice(0, 30)),
+    ),
+    (snap) =>
+      onListas(
+        snap.docs.map((d) => listaDesdeDocumento(d.id, d.data())).sort(porCreacion),
+      ),
+    (error) => onError?.(error),
+  )
+}
+
+/** Los ids de las listas de un profesional que tiene este oyente él solo. */
+export function escucharMisAccesosLista(
+  profesionalUid: string,
+  oyenteUid: string,
+  onIds: (listaIds: string[]) => void,
+  onError?: (error: Error) => void,
+) {
+  return onSnapshot(
+    query(
+      collection(db, 'accesosLista'),
+      where('profesionalUid', '==', profesionalUid),
+      where('oyenteUid', '==', oyenteUid),
+    ),
+    (snap) =>
+      onIds(
+        snap.docs.flatMap((d) => {
+          const id = d.data().listaId
+          return typeof id === 'string' ? [id] : []
+        }),
+      ),
+    (error) => onError?.(error),
+  )
 }

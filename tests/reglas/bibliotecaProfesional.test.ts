@@ -272,7 +272,7 @@ describe.each(MODOS)('modo «$nombre»', (modo) => {
       await assertFails(
         setDoc(doc(fs(PRO), 'enviosAudio', 'otro-id'), envio(AUDIO, OYENTE_2)),
       )
-      await assertFails(enviar(PRO, AUDIO, OYENTE_2, { nota: 'hola' }))
+      await assertFails(enviar(PRO, AUDIO, OYENTE_2, { inventado: 'hola' }))
       await assertFails(
         updateDoc(doc(fs(PRO), 'enviosAudio', `${AUDIO}__${OYENTE}`), {
           creadoEn: serverTimestamp(),

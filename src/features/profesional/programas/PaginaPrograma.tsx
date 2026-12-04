@@ -32,14 +32,19 @@ import {
   type AccesoPrograma,
   type ProgramaProfesional,
 } from '../../programasProfesional/modelo'
+import type { DatosDeAccesos } from '../../programasProfesional/accesos'
+import { guardarConAccesos } from '../../programasProfesional/escribirConAccesos'
 import {
-  borrarPrograma,
-  cambiarEstadoPrograma,
-  darPrograma,
-  quitarPrograma,
-} from '../../programasProfesional/programaService'
+  cambioParaPrograma,
+  paraQuienDePrograma,
+  type ParaQuien,
+} from '../../programasProfesional/paraQuien'
+import type { Operacion } from '../../programasProfesional/planEscritura'
+import { operacionCambiarPrograma } from '../../programasProfesional/programaService'
+import { ChipsGrupos } from '../oyentes/grupos/ChipGrupo'
+import { useAccesos } from '../listas/ContextoAccesos'
+import { EtiquetaParaQuien, SelectorParaQuien } from '../paraQuien/ParaQuien'
 import { animacionEntrada } from '../theme/movimiento'
-import ChipPara from './ChipPara'
 import DialogoPrograma from './DialogoPrograma'
 import SelectorPersonas from './SelectorPersonas'
 import { useDatosProgramas, type DatosProgramas } from './useDatosProgramas'
@@ -69,6 +74,8 @@ type Confirmacion = 'borrador' | 'borrar' | { quitar: AccesoPrograma } | null
  */
 function PaginaPrograma({ uid }: { uid: string }) {
   const datos = useDatosProgramas(uid)
+  const { accesos: datosAccesos, grupos } = useAccesos()
+  const [cambiandoPara, setCambiandoPara] = useState(false)
   const { programaId = '' } = useParams()
   const navigate = useNavigate()
   const location = useLocation()
@@ -91,7 +98,7 @@ function PaginaPrograma({ uid }: { uid: string }) {
       </Alert>
     )
   }
-  if (!datos.programas || !datos.biblioteca || !datos.oyentes) {
+  if (!datos.programas || !datos.biblioteca || !datos.oyentes || !datosAccesos) {
     return (
       <Box sx={{ display: 'grid', placeItems: 'center', py: 8 }}>
         <CircularProgress aria-label="Cargando programa" />
@@ -114,8 +121,47 @@ function PaginaPrograma({ uid }: { uid: string }) {
   }
 
   const publicado = programa.estado === 'publicado'
+  const paraQuien = paraQuienDePrograma(programa, datosAccesos.accesos)
   const quienes =
-    programa.para === 'todos' ? 'Tus oyentes' : personasTexto(accesos.length)
+    programa.para === 'todos' ? 'Tus oyentes' : 'Quienes lo tienen'
+
+  /**
+   * Guarda un cambio del programa junto con quién oye cada audio, en la
+   * misma escritura (si no cabe, primero se quita y después se da).
+   */
+  const guardar = (cambio: {
+    principal: Operacion[]
+    quitan?: Operacion[]
+    dan?: Operacion[]
+    despues: Parameters<typeof guardarConAccesos>[2]['despues']
+  }) => guardarConAccesos(uid, datosAccesos, cambio)
+
+  const conPrograma = (
+    cambios: Partial<ProgramaProfesional>,
+  ): DatosDeAccesos['programas'] =>
+    datosAccesos.programas.map((p) =>
+      p.id === programa.id ? { ...p, ...cambios } : p,
+    )
+
+  /** Cambia para quién es (también para quitar o añadir personas). */
+  const cambiarPara = async (nuevo: ParaQuien) => {
+    const para = cambioParaPrograma(
+      uid,
+      programa,
+      paraQuien,
+      nuevo,
+      datosAccesos.accesos,
+    )
+    await guardar({
+      principal: [operacionCambiarPrograma(programa, { para: para.campos })],
+      quitan: para.quitan,
+      dan: para.dan,
+      despues: {
+        programas: conPrograma({ para: para.campos.para, grupos: para.campos.grupos }),
+        accesos: para.accesos as AccesoPrograma[],
+      },
+    })
+  }
 
   const ejecutar = async (accion: () => Promise<void>, error: string) => {
     setOcupado(true)
@@ -131,25 +177,41 @@ function PaginaPrograma({ uid }: { uid: string }) {
 
   const publicar = () =>
     ejecutar(async () => {
-      await cambiarEstadoPrograma(programa, 'publicado')
+      await guardar({
+        principal: [operacionCambiarPrograma(programa, { estado: 'publicado' })],
+        despues: { programas: conPrograma({ estado: 'publicado' }) },
+      })
       setAviso(
         programa.para === 'todos'
           ? 'Programa publicado. Ya lo ven tus oyentes con vínculo activo.'
-          : accesos.length === 0
-            ? 'Programa publicado. Añade personas para que lo vean.'
-            : `Programa publicado. Ya lo ${accesos.length === 1 ? 've 1 persona' : `ven ${accesos.length} personas`}.`,
+          : paraQuien.grupos.length === 0 && accesos.length === 0
+            ? 'Programa publicado. Elige para quién es para que lo vean.'
+            : 'Programa publicado. Ya lo ven las personas para quienes es.',
       )
     }, 'No se pudo publicar. Inténtalo de nuevo.')
 
   const aBorrador = () =>
     ejecutar(async () => {
-      await cambiarEstadoPrograma(programa, 'borrador')
+      await guardar({
+        principal: [operacionCambiarPrograma(programa, { estado: 'borrador' })],
+        despues: { programas: conPrograma({ estado: 'borrador' }) },
+      })
       setAviso('Programa en borrador. Nadie lo ve hasta que lo publiques.')
     }, 'No se pudo pasar a borrador. Inténtalo de nuevo.')
 
   const borrar = () =>
     ejecutar(async () => {
-      await borrarPrograma(programa.id, accesos)
+      await guardar({
+        principal: [{ tipo: 'delete', ruta: `programasProfesional/${programa.id}` }],
+        quitan: accesos.map((a) => ({
+          tipo: 'delete' as const,
+          ruta: `accesosPrograma/${a.id}`,
+        })),
+        despues: {
+          programas: datosAccesos.programas.filter((p) => p.id !== programa.id),
+          accesos: datosAccesos.accesos.filter((a) => a.programaId !== programa.id),
+        },
+      })
       navigate('/profesional/listas/programas', {
         state: { aviso: `«${programa.titulo}» borrado.` },
       })
@@ -157,7 +219,10 @@ function PaginaPrograma({ uid }: { uid: string }) {
 
   const quitar = (acceso: AccesoPrograma) =>
     ejecutar(async () => {
-      await quitarPrograma(programa.id, acceso.oyenteUid)
+      await cambiarPara({
+        ...paraQuien,
+        personas: paraQuien.personas.filter((u) => u !== acceso.oyenteUid),
+      })
       setAviso(`Se lo has quitado a ${nombre(acceso.oyenteUid)}. Ya no lo ve.`)
     }, 'No se pudo quitar. Inténtalo de nuevo.')
 
@@ -197,7 +262,7 @@ function PaginaPrograma({ uid }: { uid: string }) {
           color={publicado ? 'success' : 'default'}
           variant={publicado ? 'filled' : 'outlined'}
         />
-        <ChipPara para={programa.para} personas={accesos.length} />
+        <EtiquetaParaQuien paraQuien={paraQuien} grupos={grupos} />
         <Chip
           size="small"
           variant="outlined"
@@ -324,13 +389,31 @@ function PaginaPrograma({ uid }: { uid: string }) {
 
       {/* Quién lo tiene: «Dentro de «…»». */}
       <Paper variant="outlined" sx={{ px: { xs: 2, sm: 2.5 }, py: 2 }}>
-        <Typography
-          variant="h6"
-          component="h2"
-          sx={{ fontWeight: 400, fontSize: 18, mb: 1 }}
-        >
-          Dentro de «{programa.titulo}»
-        </Typography>
+        <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, mb: 1, flexWrap: 'wrap' }}>
+          <Typography
+            variant="h6"
+            component="h2"
+            sx={{ fontWeight: 400, fontSize: 18, flex: 1 }}
+          >
+            Dentro de «{programa.titulo}»
+          </Typography>
+          <Button
+            size="small"
+            startIcon={<EditOutlined />}
+            onClick={() => setCambiandoPara(true)}
+            disabled={ocupado}
+          >
+            Cambiar para quién es
+          </Button>
+        </Box>
+        {programa.para !== 'todos' && paraQuien.grupos.length > 0 && (
+          <Box sx={{ display: 'flex', alignItems: 'center', gap: 1, flexWrap: 'wrap', mb: 1.5 }}>
+            <Typography variant="body2" color="text.secondary">
+              Sus grupos:
+            </Typography>
+            <ChipsGrupos ids={paraQuien.grupos} grupos={grupos} max={10} />
+          </Box>
+        )}
         {programa.para === 'todos' ? (
           <Typography variant="body2" color="text.secondary">
             Lo ven todos tus oyentes con vínculo activo (
@@ -344,6 +427,7 @@ function PaginaPrograma({ uid }: { uid: string }) {
             accesos={accesos}
             nombre={nombre}
             enPausa={(u) => porUid.get(u)?.estado !== 'activo'}
+            inactiva={(u) => porUid.get(u)?.estado === 'inactivo'}
             ocupado={ocupado}
             onAnadir={() => setAnadiendo(true)}
             onQuitar={(acceso) => setConfirmar({ quitar: acceso })}
@@ -351,6 +435,20 @@ function PaginaPrograma({ uid }: { uid: string }) {
           />
         )}
       </Paper>
+
+      {cambiandoPara && (
+        <DialogoParaQuien
+          titulo={programa.titulo}
+          inicial={paraQuien}
+          grupos={grupos}
+          oyentes={datos.oyentes}
+          onGuardar={async (nuevo) => {
+            await cambiarPara(nuevo)
+            setAviso('Guardado. Ya lo ven solo las personas para quienes es.')
+          }}
+          onCerrar={() => setCambiandoPara(false)}
+        />
+      )}
 
       {editando && (
         <DialogoPrograma
@@ -369,6 +467,9 @@ function PaginaPrograma({ uid }: { uid: string }) {
           programa={programa}
           accesos={accesos}
           nombre={nombre}
+          onDar={(uids) =>
+            cambiarPara({ ...paraQuien, personas: [...paraQuien.personas, ...uids] })
+          }
           onCerrar={(mensaje) => {
             setAnadiendo(false)
             if (mensaje) setAviso(mensaje)
@@ -393,7 +494,7 @@ function PaginaPrograma({ uid }: { uid: string }) {
             {confirmar === 'borrar'
               ? `Vas a borrar «${programa.titulo}». ${programa.para === 'todos' ? 'Tus oyentes lo perderán' : accesos.length === 0 ? 'Nadie lo tiene todavía' : `${quienes} lo perderán`}. No se puede deshacer.`
               : confirmar === 'borrador'
-                ? `${quienes} ${programa.para === 'personas' && accesos.length === 1 ? 'dejará' : 'dejarán'} de verlo hasta que lo vuelvas a publicar. Su progreso se conserva.`
+                ? `${quienes} ${programa.para === 'algunos' && accesos.length === 1 ? 'dejará' : 'dejarán'} de verlo hasta que lo vuelvas a publicar. Su progreso se conserva.`
                 : confirmar && typeof confirmar === 'object'
                   ? `${nombre(confirmar.quitar.oyenteUid)} dejará de ver «${programa.titulo}». Si se lo vuelves a dar, conserva lo que ya completó.`
                   : ''}
@@ -437,6 +538,7 @@ function PersonasDelPrograma({
   accesos,
   nombre,
   enPausa,
+  inactiva,
   ocupado,
   lleno,
   onAnadir,
@@ -445,6 +547,8 @@ function PersonasDelPrograma({
   accesos: AccesoPrograma[]
   nombre: (oyenteUid: string) => string
   enPausa: (oyenteUid: string) => boolean
+  /** Quitada de la lista de Gmails (sin acceso, como en pausa). */
+  inactiva: (oyenteUid: string) => boolean
   ocupado: boolean
   lleno: boolean
   onAnadir: () => void
@@ -494,7 +598,11 @@ function PersonasDelPrograma({
                     size="small"
                     color="warning"
                     variant="outlined"
-                    label="Vínculo en pausa: no lo ve"
+                    label={
+                      inactiva(a.oyenteUid)
+                        ? 'Ya no está en tu lista: no lo ve'
+                        : 'Vínculo en pausa: no lo ve'
+                    }
                   />
                 )}
               </Box>
@@ -553,12 +661,14 @@ function DialogoAnadirPersonas({
   accesos,
   nombre,
   onCerrar,
+  onDar,
 }: {
   datos: DatosProgramas
   programa: ProgramaProfesional
   accesos: AccesoPrograma[]
   nombre: (oyenteUid: string) => string
   onCerrar: (mensaje?: string) => void
+  onDar: (oyenteUids: string[]) => Promise<void>
 }) {
   const theme = useTheme()
   const pantallaCompleta = useMediaQuery(theme.breakpoints.down('sm'))
@@ -571,11 +681,11 @@ function DialogoAnadirPersonas({
     setGuardando(true)
     setError(null)
     try {
-      const fallidos = await darPrograma(programa, elegidos)
-      if (fallidos.length > 0) {
-        setElegidos(fallidos)
+      try {
+        await onDar(elegidos)
+      } catch {
         setError(
-          `No se pudo dar a ${fallidos.map(nombre).join(', ')}. Comprueba que su vínculo sigue activo e inténtalo de nuevo.`,
+          `No se pudo dar a ${elegidos.map(nombre).join(', ')}. Comprueba que su vínculo sigue activo e inténtalo de nuevo.`,
         )
         setGuardando(false)
         return
@@ -641,6 +751,90 @@ function DialogoAnadirPersonas({
           }
         >
           {elegidos.length > 0 ? `Añadir (${elegidos.length})` : 'Añadir'}
+        </Button>
+      </DialogActions>
+    </Dialog>
+  )
+}
+
+/** «Cambiar para quién es»: todos, o sus grupos y personas. */
+function DialogoParaQuien({
+  titulo,
+  inicial,
+  grupos,
+  oyentes,
+  onGuardar,
+  onCerrar,
+}: {
+  titulo: string
+  inicial: ParaQuien
+  grupos: Parameters<typeof SelectorParaQuien>[0]['grupos']
+  oyentes: Parameters<typeof SelectorParaQuien>[0]['oyentes']
+  onGuardar: (nuevo: ParaQuien) => Promise<void>
+  onCerrar: () => void
+}) {
+  const theme = useTheme()
+  const pantallaCompleta = useMediaQuery(theme.breakpoints.down('sm'))
+  const [valor, setValor] = useState<ParaQuien>(inicial)
+  const [guardando, setGuardando] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  const guardar = async () => {
+    setGuardando(true)
+    setError(null)
+    try {
+      await onGuardar(valor)
+      onCerrar()
+    } catch {
+      setError(
+        'No se pudo guardar. Comprueba que las personas nuevas tienen el vínculo activo e inténtalo de nuevo.',
+      )
+      setGuardando(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open
+      onClose={() => !guardando && onCerrar()}
+      fullScreen={pantallaCompleta}
+      maxWidth="sm"
+      fullWidth
+      aria-labelledby="para-quien-titulo"
+    >
+      <DialogTitle id="para-quien-titulo" sx={{ overflowWrap: 'anywhere' }}>
+        Para quién es «{titulo}»
+      </DialogTitle>
+      <DialogContent dividers>
+        <SelectorParaQuien
+          valor={valor}
+          onCambiar={setValor}
+          grupos={grupos}
+          oyentes={oyentes}
+          maximoPersonas={LIMITES_PROGRAMA.personas}
+          deshabilitado={guardando}
+          textoTodos="Lo ven todos tus oyentes con vínculo activo, también los que lleguen después, cada uno desde el paso 1."
+        />
+        {error && (
+          <Alert severity="error" sx={{ mt: 2 }}>
+            {error}
+          </Alert>
+        )}
+      </DialogContent>
+      <DialogActions sx={{ px: 3, pb: 2.5 }}>
+        <Button onClick={onCerrar} disabled={guardando}>
+          Cancelar
+        </Button>
+        <Button
+          variant="contained"
+          sx={{ borderRadius: 999, px: 3 }}
+          onClick={() => void guardar()}
+          disabled={guardando}
+          startIcon={
+            guardando ? <CircularProgress size={16} color="inherit" /> : undefined
+          }
+        >
+          Guardar
         </Button>
       </DialogActions>
     </Dialog>

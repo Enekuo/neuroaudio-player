@@ -9,13 +9,14 @@ import {
 } from '../../audiosProfesional/audioProfesionalService'
 import type { AudioProfesional } from '../../audiosProfesional/modelo'
 import {
-  juntarParaTi,
-  sinLosQueYaSonGenerales,
+  itemsParaTi,
+  generalesSinLosRecibidos,
   vigilarRecibidos,
   type AudioRecibido,
 } from '../../audiosProfesional/recibidos'
 import TemplateIcon from '../../library/components/TemplateIcon'
-import { escucharListasPublicadas } from '../../listasProfesional/listaProfesionalService'
+import { useListasDelOyente } from '../../listasProfesional/useListasDelOyente'
+import FilasParaTi from '../vista/FilasParaTi'
 import {
   audiosVisibles,
   nombreLista,
@@ -33,7 +34,10 @@ import {
   type PerfilProfesional,
 } from '../modelo'
 import { escucharPerfil, escucharVinculoActivo } from '../perfilService'
-import { useProgramasDelOyente } from '../../programasProfesional/useProgramasDelOyente'
+import {
+  useAudiosDePasos,
+  useProgramasDelOyente,
+} from '../../programasProfesional/useProgramasDelOyente'
 import FilaPrograma from '../vista/FilaPrograma'
 import FilasAudioProfesional from '../vista/FilasAudioProfesional'
 import VistaPerfilOyente from '../vista/VistaPerfilOyente'
@@ -98,7 +102,11 @@ function tieneSobre(perfil: PerfilProfesional) {
  *   sin vínculo): «no disponible», sin revelar nada ni enlazar a ningún sitio.
  * - Los audios «Para ti» (personales dirigidos a este oyente) van aparte, y
  *   solo si hay alguno.
- * - Pestaña «Listas»: sus listas publicadas, solo con vínculo activo y si
+ * - «Para ti» va primero: sus audios a medida (con su nota, la fecha y
+ *   «Nuevo») y las listas y programas que tiene él solo. Lo de sus grupos
+ *   no va ahí: se ve como lo demás (Programas, Listas).
+ * - Pestaña «Listas»: sus listas publicadas (para todos y de sus grupos),
+ *   solo con vínculo activo y si
  *   alguna tiene audios que este oyente puede escuchar.
  * - Su propia página: el profesional la ve como un oyente, sin vínculo (las
  *   reglas ya le dejan leer lo suyo): sus audios y listas publicados, la
@@ -128,7 +136,6 @@ function PerfilProfesionalOyentePage() {
   const [recibidos, setRecibidos] = useState<Carga<AudioRecibido[]>>({
     estado: 'cargando',
   })
-  const [listas, setListas] = useState<ListaProfesional[]>([])
   const [pestana, setPestana] = useState<Pestana>('audios')
   const [compacta, setCompacta] = useState(false)
   // Sus programas (para todos y los que le han dado), con su progreso.
@@ -222,12 +229,15 @@ function PerfilProfesionalOyentePage() {
     )
   }, [uid, user, intento, vinculado])
 
-  // Sus listas publicadas, también solo con vínculo activo. Si fallan, la
+  // Sus listas: para todos y de sus grupos (pestaña «Listas») y las que
+  // tiene él solo («Para ti»). Solo con vínculo activo; si fallan, la
   // pestaña simplemente no aparece (los audios siguen a mano).
-  useEffect(() => {
-    if (!uid || vinculado !== true) return
-    return escucharListasPublicadas(uid, setListas, () => setListas([]))
-  }, [uid, intento, vinculado])
+  const listasDelOyente = useListasDelOyente(uid, user?.uid ?? null, vinculado === true)
+  const listas = useMemo<ListaProfesional[]>(
+    () => [...(listasDelOyente.paraTodos ?? []), ...(listasDelOyente.deGrupos ?? [])],
+    [listasDelOyente.paraTodos, listasDelOyente.deGrupos],
+  )
+  const listasSoloMias = esPropia ? [] : (listasDelOyente.soloMias ?? [])
 
   // La bienvenida (solo para sus oyentes) ya se ha visto: la próxima vez no
   // sale. En su propia página no se da por vista: se le enseña siempre.
@@ -267,20 +277,40 @@ function PerfilProfesionalOyentePage() {
         : null
   // Listas con algún audio que este oyente puede escuchar (sus generales
   // publicados y los suyos personales), con cuántos.
+  const yaCargados = useMemo(
+    () =>
+      new Set(
+        [
+          ...(generales.estado === 'listo' ? generales.datos : []),
+          ...(paraMi.estado === 'listo' ? paraMi.datos : []),
+        ].map((a) => a.id),
+      ),
+    [generales, paraMi],
+  )
+  // Los audios de su Biblioteca que tienen sus listas (se leen uno a uno;
+  // los que no puede oír llegan como null).
+  const deBibliotecaEnListas = useAudiosDePasos(
+    useMemo(
+      () => [
+        ...new Set(listas.flatMap((l) => l.audios).filter((id) => !yaCargados.has(id))),
+      ],
+      [listas, yaCargados],
+    ),
+  )
   const listasVisibles = useMemo(() => {
-    const disponibles = new Set(
-      [
-        ...(generales.estado === 'listo' ? generales.datos : []),
-        ...(paraMi.estado === 'listo' ? paraMi.datos : []),
-      ].map((a) => a.id),
-    )
+    const disponibles = new Set([
+      ...yaCargados,
+      ...Object.entries(deBibliotecaEnListas)
+        .filter(([, a]) => a !== null && a.tipo === 'biblioteca')
+        .map(([id]) => id),
+    ])
     return listas
       .map((lista) => ({
         lista,
         cuantos: audiosVisibles(lista, disponibles).length,
       }))
       .filter((l) => l.cuantos > 0)
-  }, [listas, generales, paraMi])
+  }, [listas, yaCargados, deBibliotecaEnListas])
 
   const fotoPrincipal = useFotoPerfil(
     uid,
@@ -367,18 +397,21 @@ function PerfilProfesionalOyentePage() {
         !programas.paraTodos ||
         !programas.privados))
   // Programas: los para todos, en su grupo; los privados, en «Para ti».
-  const programasPublicos = programas.paraTodos ?? []
+  // Los de sus grupos, con los demás (no en «Para ti»).
+  const programasPublicos = [...(programas.paraTodos ?? []), ...(programas.deGrupos ?? [])]
   const programasPrivados = programas.privados ?? []
-  const listaGenerales = generales.estado === 'listo' ? generales.datos : []
-  // Un recibido que el profesional también ha puesto en Audios se ve una sola
-  // vez, como general.
-  const listaParaMi = juntarParaTi(
-    paraMi.estado === 'listo' ? paraMi.datos : [],
-    sinLosQueYaSonGenerales(
-      recibidos.estado === 'listo' ? recibidos.datos : [],
-      listaGenerales,
-    ),
+  const datosRecibidos = recibidos.estado === 'listo' ? recibidos.datos : []
+  // Un audio que te ha enviado y que también está en Audios se ve una sola
+  // vez: en «Para ti», con su nota (como en Inicio), no también como general.
+  const listaGenerales = generalesSinLosRecibidos(
+    generales.estado === 'listo' ? generales.datos : [],
+    datosRecibidos,
   )
+  const itemsDeParaTi = itemsParaTi(
+    paraMi.estado === 'listo' ? paraMi.datos : [],
+    datosRecibidos,
+  )
+  const listaParaMi = itemsDeParaTi.map((i) => i.audio)
 
   let contenidoAudios
   if (errorAudios) {
@@ -422,7 +455,8 @@ function PerfilProfesionalOyentePage() {
     listaParaMi.length === 0 &&
     listaGenerales.length === 0 &&
     programasPublicos.length === 0 &&
-    programasPrivados.length === 0
+    programasPrivados.length === 0 &&
+    listasSoloMias.length === 0
   ) {
     contenidoAudios = (
       <div className="lista-detalle__empty">
@@ -430,7 +464,8 @@ function PerfilProfesionalOyentePage() {
       </div>
     )
   } else {
-    const hayParaTi = listaParaMi.length > 0 || programasPrivados.length > 0
+    const hayParaTi =
+      itemsDeParaTi.length > 0 || programasPrivados.length > 0 || listasSoloMias.length > 0
     // Con un solo grupo, los audios generales van sin título (como antes).
     const grupos = [
       hayParaTi,
@@ -444,23 +479,12 @@ function PerfilProfesionalOyentePage() {
             <h2 id="para-ti" className="prof-pagina__subtitulo">
               Para ti
             </h2>
-            {programasPrivados.length > 0 && (
-              <div className="library-section__list library-section__list--plana">
-                {programasPrivados.map((p) => (
-                  <FilaPrograma
-                    key={p.programa.id}
-                    profesionalUid={uid}
-                    datos={p}
-                  />
-                ))}
-              </div>
-            )}
-            {listaParaMi.length > 0 && (
-              <FilasAudioProfesional
-                profesionalUid={uid}
-                audios={listaParaMi}
-              />
-            )}
+            <FilasParaTi
+              profesionalUid={uid}
+              audios={itemsDeParaTi}
+              listas={listasSoloMias}
+              programas={programasPrivados}
+            />
           </section>
         )}
         {programasPublicos.length > 0 && (

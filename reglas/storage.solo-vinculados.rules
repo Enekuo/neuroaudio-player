@@ -123,11 +123,14 @@ service firebase.storage {
     // solo pueden mirar DOS documentos de Firestore por descarga: su vínculo
     // y el audio. Con vínculo activo, el audio es de este profesional y de su
     // Biblioteca, y además:
-    // - está publicado en Audios (publicoEnAudios) o en un programa para
-    //   todos publicado (enProgramaPublico): cualquier oyente vinculado; o
-    // - está en la lista de su vínculo (audiosBiblioteca: sus envíos y sus
-    //   programas privados), que solo escribe su profesional.
-    // Igual en los dos modos.
+    // - está publicado en Audios (publicoEnAudios) o en una lista o un
+    //   programa para todos publicado (enProgramaPublico): cualquier oyente
+    //   vinculado; o
+    // - está en una lista o un programa de un grupo suyo (audio.grupos
+    //   comparte algún grupo con su vínculo); o
+    // - está en la lista de su vínculo (audiosBiblioteca: lo personal, sus
+    //   envíos y sus listas y programas para él).
+    // Todo eso lo escribe solo su profesional. Igual en los dos modos.
     function puedeOirDeBiblioteca(uid, audioId) {
       let vinculo = firestore.get(/databases/(default)/documents/vinculos/$(uid + '_' + request.auth.uid)).data;
       let audio = firestore.get(/databases/(default)/documents/audiosProfesional/$(audioId)).data;
@@ -137,6 +140,7 @@ service firebase.storage {
         && audio.tipo == 'biblioteca'
         && (audio.get('publicoEnAudios', false) == true
             || audio.get('enProgramaPublico', false) == true
+            || audio.get('grupos', []).hasAny(vinculo.get('grupos', []))
             || audioId in vinculo.get('audiosBiblioteca', []));
     }
 
@@ -185,14 +189,21 @@ service firebase.storage {
     // ---------- Imagen propia de las listas del profesional ----------
 
     // ¿Puede verla este oyente? La lista está publicada, es de este
-    // profesional, esta es su imagen actual y hay vínculo activo. Igual en
-    // los dos modos («todos» y «solo vinculados»).
+    // profesional, esta es su imagen actual, hay vínculo activo y la lista es
+    // para él: para todos, para uno de sus grupos o para él solo (en su
+    // vínculo, listas). Dos documentos: la lista y su vínculo. Igual en los
+    // dos modos («todos» y «solo vinculados»).
     function puedeVerImagenLista(uid, listaId, imagenId) {
       let lista = firestore.get(/databases/(default)/documents/listasProfesional/$(listaId)).data;
+      let vinculo = firestore.get(/databases/(default)/documents/vinculos/$(uid + '_' + request.auth.uid)).data;
       return lista.profesionalUid == uid
         && lista.estado == 'publicado'
         && lista.imagen == imagenId
-        && esOyenteVinculado(uid);
+        && vinculo.oyenteUid == request.auth.uid
+        && vinculo.estado == 'activo'
+        && (lista.get('para', null) == 'todos'
+            || lista.get('grupos', []).hasAny(vinculo.get('grupos', []))
+            || listaId in vinculo.get('listas', []));
     }
 
     // listasPro/{uid}/{listaId}/{imagenId}. La lee su dueño o un oyente que

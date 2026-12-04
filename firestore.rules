@@ -91,6 +91,73 @@ service cloud.firestore {
       return exists(cuenta) && tipoCuentaDe(get(cuenta).data) == 'profesional';
     }
 
+    // ---------- Grupos del profesional ----------
+    // Un grupo son personas y listas o programas. Los ids de grupo son
+    // {uid}__grupo__{20 caracteres al azar} y nunca se repiten: un id que
+    // quede en un vínculo después de borrar su grupo no da acceso a nada.
+    // Una persona está como mucho en maxGruposPorPersona() grupos; una lista
+    // o un programa, para como mucho 30. Los grupos por profesional (30) los
+    // cuenta la app.
+    function maxGruposPorPersona() {
+      return 10;
+    }
+
+    function listaDeGruposValida(l, maximo) {
+      return l is list && l.size() <= maximo && l.toSet().size() == l.size();
+    }
+
+    // Desde cuándo está cada persona en cada grupo (o cada lista o programa
+    // para cada grupo): el día 1 de los programas por calendario.
+    function gruposDesdeValido(m) {
+      return m is map && m.size() <= 30;
+    }
+
+    // Los grupos de este oyente con ese profesional (su vínculo).
+    function gruposDelVinculo(profesionalUid) {
+      return get(/databases/$(database)/documents/vinculos/$(profesionalUid + '_' + request.auth.uid)).data.get('grupos', []);
+    }
+
+    // grupos/{grupoId}: nombre, descripción y color. Solo los lee y los
+    // escribe su profesional: ningún oyente ve un grupo ni quién está en él.
+    // Borrar un grupo no toca a las personas ni a las listas (la app quita
+    // antes su id de las listas, programas y audios).
+    match /grupos/{grupoId} {
+      allow read, delete: if request.auth != null
+        && resource.data.profesionalUid == request.auth.uid;
+      allow create, update: if request.auth != null
+        && esCuentaProfesional()
+        && grupoId.matches(request.auth.uid + '__grupo__[A-Za-z0-9]{20}')
+        && request.resource.data.keys().hasAll(['profesionalUid', 'nombre', 'descripcion', 'color', 'creadoEn', 'actualizadoEn'])
+        && request.resource.data.keys().hasOnly(['profesionalUid', 'nombre', 'descripcion', 'color', 'creadoEn', 'actualizadoEn'])
+        && request.resource.data.profesionalUid == request.auth.uid
+        && request.resource.data.nombre is string
+        && request.resource.data.nombre.trim().size() >= 1
+        && request.resource.data.nombre.size() <= 60
+        && request.resource.data.descripcion is string
+        && request.resource.data.descripcion.size() <= 300
+        && request.resource.data.color in ['azul', 'turquesa', 'verde', 'amarillo', 'naranja', 'rojo', 'rosa', 'morado', 'gris']
+        && request.resource.data.actualizadoEn == request.time
+        && (resource == null
+              ? request.resource.data.creadoEn == request.time
+              : (resource.data.profesionalUid == request.auth.uid
+                 && request.resource.data.creadoEn == resource.data.creadoEn));
+    }
+
+    // ---------- «Nuevo» en la app del oyente ----------
+    // marcasOyente/{uid}: los audios que ya ha escuchado (para quitar la
+    // marca «Nuevo» en «Para ti»). Es un dato suyo: solo él lo lee y lo
+    // escribe; su profesional, nunca.
+    match /marcasOyente/{oyenteUid} {
+      allow read, delete: if request.auth != null && request.auth.uid == oyenteUid;
+      allow create, update: if request.auth != null
+        && request.auth.uid == oyenteUid
+        && request.resource.data.keys().hasAll(['escuchados', 'actualizadoEn'])
+        && request.resource.data.keys().hasOnly(['escuchados', 'actualizadoEn'])
+        && request.resource.data.escuchados is map
+        && request.resource.data.escuchados.size() <= 1000
+        && request.resource.data.actualizadoEn == request.time;
+    }
+
     match /audios/{audioId} {
       allow read, update, delete: if request.auth != null && request.auth.uid == resource.data.uid;
       allow create: if request.auth != null && request.auth.uid == request.resource.data.uid;
@@ -257,6 +324,8 @@ service cloud.firestore {
         && d.archivo == 'bibliotecaPro/' + request.auth.uid + '/' + d.deMisAudios + '/archivo'
         && origen.profesionalUid == request.auth.uid
         && origen.tipo == 'biblioteca'
+        // Uno «Hecho para» una persona no va nunca a Audios.
+        && origen.get('hechoPara', null) == null
         && d.tamanoBytes == origen.tamanoBytes;
     }
 
@@ -268,7 +337,8 @@ service cloud.firestore {
       return d.keys().hasAll(campos)
         && d.keys().hasOnly(campos.concat(['portada', 'portadaImagen', 'etiquetas',
                                            'deMisAudios', 'enAudios',
-                                           'publicoEnAudios', 'enProgramaPublico']))
+                                           'publicoEnAudios', 'enProgramaPublico',
+                                           'grupos', 'hechoPara']))
         && portadaAudioValida(d)
         && etiquetasAudioValidas(d)
         && d.profesionalUid == request.auth.uid
@@ -291,6 +361,21 @@ service cloud.firestore {
         && (!('enAudios' in d) || (d.tipo == 'biblioteca' && d.enAudios is bool))
         && (!('publicoEnAudios' in d) || (d.tipo == 'biblioteca' && d.publicoEnAudios is bool))
         && (!('enProgramaPublico' in d) || (d.tipo == 'biblioteca' && d.enProgramaPublico is bool))
+        // Los grupos con acceso (los de las listas y programas que lo
+        // contienen, calculados por la app) y «Hecho para» una persona,
+        // solo en los de la Biblioteca.
+        && (!('grupos' in d) || (d.tipo == 'biblioteca' && listaDeGruposValida(d.grupos, 30)))
+        && (!('hechoPara' in d)
+            || (d.tipo == 'biblioteca'
+                && (d.hechoPara == null
+                    || (d.hechoPara is string && d.hechoPara.size() > 0 && d.hechoPara.size() <= 128))))
+        // Uno «Hecho para» una persona nunca es para nadie más: ni en Audios,
+        // ni en listas o programas para todos, ni para grupos.
+        && (d.get('hechoPara', null) == null
+            || (d.get('enAudios', false) == false
+                && d.get('publicoEnAudios', false) == false
+                && d.get('enProgramaPublico', false) == false
+                && d.get('grupos', []).size() == 0))
         && d.duracionSegundos is number && d.duracionSegundos >= 0
         && d.tamanoBytes is int && d.tamanoBytes > 0 && d.tamanoBytes <= 104857600
         && d.contieneSalud is bool
@@ -313,17 +398,21 @@ service cloud.firestore {
         && esOyenteVinculado(audio.profesionalUid);
     }
 
-    // Programas: un audio de la biblioteca lo lee también quien tiene vínculo
-    // activo y, o bien está en un programa para todos publicado, o bien está
-    // en la lista de su vínculo (audiosBiblioteca: sus programas privados y
-    // sus envíos). No basta con que esté publicado en Audios: ese lo leen
-    // como audio general (su {id}__general), sin ver sus etiquetas.
+    // Listas y programas: un audio de la biblioteca lo lee también quien
+    // tiene vínculo activo y, o bien está en una lista o un programa para
+    // todos publicado (enProgramaPublico), o bien en una de un grupo suyo
+    // (audio.grupos comparte algún grupo con su vínculo), o bien en la lista
+    // de su vínculo (audiosBiblioteca: lo suyo personal, sus envíos y sus
+    // listas y programas para él). No basta con que esté publicado en
+    // Audios: ese lo leen como audio general (su {id}__general), sin ver sus
+    // etiquetas.
     function programaDaAccesoAudio(audioId, audio) {
       let vinculo = get(/databases/$(database)/documents/vinculos/$(audio.profesionalUid + '_' + request.auth.uid)).data;
       return audio.tipo == 'biblioteca'
         && vinculo.oyenteUid == request.auth.uid
         && vinculo.estado == 'activo'
         && (audio.get('enProgramaPublico', false) == true
+            || audio.get('grupos', []).hasAny(vinculo.get('grupos', []))
             || audioId in vinculo.get('audiosBiblioteca', []));
     }
 
@@ -351,7 +440,8 @@ service cloud.firestore {
         && request.resource.data.destinatarioUid == resource.data.destinatarioUid
         && request.resource.data.archivo == resource.data.archivo
         && request.resource.data.tamanoBytes == resource.data.tamanoBytes
-        && request.resource.data.get('deMisAudios', null) == resource.data.get('deMisAudios', null);
+        && request.resource.data.get('deMisAudios', null) == resource.data.get('deMisAudios', null)
+        && request.resource.data.get('hechoPara', null) == resource.data.get('hechoPara', null);
       allow delete: if request.auth != null
         && resource.data.profesionalUid == request.auth.uid;
     }
@@ -366,6 +456,13 @@ service cloud.firestore {
     // - Propia: id {uid}__propia__{1..30}, así que como mucho 30; con nombre.
     // Un documento ya creado no se puede pisar: «creadoEn» no puede cambiar.
     // tipo: por ahora solo 'lista' (los programas llegarán con sus campos).
+    // Para quién es (para): 'todos', 'algunos' (sus grupos y las personas
+    // con su accesosLista) o null (sin asignar: solo la ve el profesional).
+    // Siempre explícito: una lista sin el campo no la ve ningún oyente (al
+    // pedir listas, las reglas dan por ausente lo que la consulta no filtra,
+    // y un «sin campo = para todos» dejaría ver las de otros grupos). Las de
+    // antes las pasa a 'todos' el panel (migrarListasSinPara) la primera vez
+    // que su profesional lo abre con estas reglas.
     function plantillaListaValida(plantillaId) {
       return plantillaId in ['meditacion', 'hipnosis', 'reprogramacion', 'ansiedad',
                              'subliminales', 'mantras', 'dormir', 'motivacion'];
@@ -375,7 +472,9 @@ service cloud.firestore {
       let d = request.resource.data;
       let campos = ['profesionalUid', 'tipo', 'titulo', 'descripcion', 'estado',
                     'plantillaId', 'imagen', 'audios', 'creadoEn', 'actualizadoEn'];
-      return d.keys().hasAll(campos) && d.keys().hasOnly(campos)
+      return d.keys().hasAll(campos) && d.keys().hasOnly(campos.concat(['para', 'grupos']))
+        && (!('para' in d) || d.para == null || d.para in ['todos', 'algunos'])
+        && (!('grupos' in d) || listaDeGruposValida(d.grupos, 30))
         && d.profesionalUid == request.auth.uid
         && d.tipo == 'lista'
         && d.titulo is string && d.titulo.size() <= 80
@@ -404,7 +503,10 @@ service cloud.firestore {
           || (resource != null
             && (resource.data.profesionalUid == request.auth.uid
               || (resource.data.estado == 'publicado'
-                && esOyenteVinculado(resource.data.profesionalUid)))));
+                && esOyenteVinculado(resource.data.profesionalUid)
+                && (resource.data.get('para', null) == 'todos'
+                    || resource.data.get('grupos', []).hasAny(gruposDelVinculo(resource.data.profesionalUid))
+                    || exists(/databases/$(database)/documents/accesosLista/$(listaId + '__' + request.auth.uid)))))));
       allow create: if request.auth != null
         && esCuentaProfesional()
         && listaProValida(listaId)
@@ -425,8 +527,10 @@ service cloud.firestore {
     // Biblioteca para seguir paso a paso. Los límites coinciden con
     // src/features/programasProfesional/modelo.ts. Igual en los dos modos.
     // - para 'todos': lo ve, publicado, cualquier oyente con vínculo activo.
-    // - para 'personas': solo quien tiene su acceso (accesosPrograma) y
-    //   vínculo activo.
+    // - para 'algunos' (o 'personas', los de antes): las personas de sus
+    //   grupos y las que tienen su acceso (accesosPrograma), con vínculo
+    //   activo.
+    // - para null: sin asignar, solo lo ve el profesional.
     // publicadoEn: la primera vez que se publica (el día 1 de un programa
     // para todos); después ya no cambia. Los programas por profesional (30)
     // los cuenta la app, como los audios de la Biblioteca.
@@ -435,7 +539,9 @@ service cloud.firestore {
       let campos = ['profesionalUid', 'titulo', 'descripcion', 'estado', 'apertura',
                     'ritmo', 'ritmoDias', 'para', 'pasos', 'publicadoEn',
                     'creadoEn', 'actualizadoEn'];
-      return d.keys().hasAll(campos) && d.keys().hasOnly(campos)
+      return d.keys().hasAll(campos) && d.keys().hasOnly(campos.concat(['grupos', 'gruposDesde']))
+        && (!('grupos' in d) || listaDeGruposValida(d.grupos, 30))
+        && (!('gruposDesde' in d) || gruposDesdeValido(d.gruposDesde))
         && d.profesionalUid == request.auth.uid
         && d.titulo is string && d.titulo.size() > 0 && d.titulo.size() <= 80
         && d.descripcion is string && d.descripcion.size() <= 2000
@@ -444,7 +550,7 @@ service cloud.firestore {
         && ((d.ritmo in ['diario', 'semanal', 'mensual'] && d.ritmoDias == null)
             || (d.ritmo == 'dias' && d.ritmoDias is int
                 && d.ritmoDias >= 1 && d.ritmoDias <= 365))
-        && d.para in ['todos', 'personas']
+        && (d.para == null || d.para in ['todos', 'personas', 'algunos'])
         // Pasos: ids de audios, sin repetir, como mucho 50; publicado, con alguno.
         && d.pasos is list && d.pasos.size() <= 50
         && d.pasos.toSet().size() == d.pasos.size()
@@ -458,6 +564,7 @@ service cloud.firestore {
             || (resource.data.estado == 'publicado'
                 && esOyenteVinculado(resource.data.profesionalUid)
                 && (resource.data.para == 'todos'
+                    || resource.data.get('grupos', []).hasAny(gruposDelVinculo(resource.data.profesionalUid))
                     || exists(/databases/$(database)/documents/accesosPrograma/$(programaId + '__' + request.auth.uid)))));
       allow create: if request.auth != null
         && esCuentaProfesional()
@@ -470,7 +577,6 @@ service cloud.firestore {
         && resource.data.profesionalUid == request.auth.uid
         && programaValido()
         && request.resource.data.creadoEn == resource.data.creadoEn
-        && request.resource.data.para == resource.data.para
         // publicadoEn: se pone al publicarlo la primera vez y ya no cambia.
         && ((request.resource.data.publicadoEn == resource.data.publicadoEn
               && (request.resource.data.estado == 'borrador' || resource.data.publicadoEn != null))
@@ -483,9 +589,10 @@ service cloud.firestore {
 
     // accesosPrograma/{programaId}__{oyenteUid}: una persona que tiene un
     // programa privado. Su fecha (creadoEn) es su día 1. Lo crea solo el
-    // profesional, en su propio programa para personas y para alguien con
-    // vínculo activo; lo leen él y esa persona; quitarlo es borrarlo. Las
-    // personas por programa (100) las cuenta la app.
+    // profesional, en su propio programa para algunos (como queda tras la
+    // escritura: así se puede pasar a «para algunos» y darlo a la vez) y para
+    // alguien con vínculo activo; lo leen él y esa persona; quitarlo es
+    // borrarlo. Las personas por programa (100) las cuenta la app.
     match /accesosPrograma/{accesoId} {
       allow read: if request.auth != null
         && (request.auth.uid == resource.data.profesionalUid
@@ -500,8 +607,35 @@ service cloud.firestore {
         && request.resource.data.oyenteUid != request.auth.uid
         && accesoId == request.resource.data.programaId + '__' + request.resource.data.oyenteUid
         && request.resource.data.creadoEn == request.time
-        && get(/databases/$(database)/documents/programasProfesional/$(request.resource.data.programaId)).data.profesionalUid == request.auth.uid
-        && get(/databases/$(database)/documents/programasProfesional/$(request.resource.data.programaId)).data.para == 'personas'
+        && getAfter(/databases/$(database)/documents/programasProfesional/$(request.resource.data.programaId)).data.profesionalUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/programasProfesional/$(request.resource.data.programaId)).data.para in ['personas', 'algunos']
+        && get(/databases/$(database)/documents/vinculos/$(request.auth.uid + '_' + request.resource.data.oyenteUid)).data.estado == 'activo';
+      allow update: if false;
+      allow delete: if request.auth != null
+        && request.auth.uid == resource.data.profesionalUid;
+    }
+
+    // accesosLista/{listaId}__{oyenteUid}: una persona que tiene una lista
+    // «para algunos» (como accesosPrograma). Lo crea solo el profesional, en
+    // su propia lista (como queda tras la escritura: así se puede crear la
+    // lista, o pasarla a «para algunos», y darla a la vez) y para alguien
+    // con vínculo activo; lo leen él y esa persona; quitarlo es borrarlo.
+    match /accesosLista/{accesoId} {
+      allow read: if request.auth != null
+        && (request.auth.uid == resource.data.profesionalUid
+            || request.auth.uid == resource.data.oyenteUid);
+      allow create: if request.auth != null
+        && esCuentaProfesional()
+        && request.resource.data.keys().hasAll(['profesionalUid', 'listaId', 'oyenteUid', 'creadoEn'])
+        && request.resource.data.keys().hasOnly(['profesionalUid', 'listaId', 'oyenteUid', 'creadoEn'])
+        && request.resource.data.profesionalUid == request.auth.uid
+        && request.resource.data.listaId is string
+        && request.resource.data.oyenteUid is string
+        && request.resource.data.oyenteUid != request.auth.uid
+        && accesoId == request.resource.data.listaId + '__' + request.resource.data.oyenteUid
+        && request.resource.data.creadoEn == request.time
+        && getAfter(/databases/$(database)/documents/listasProfesional/$(request.resource.data.listaId)).data.profesionalUid == request.auth.uid
+        && getAfter(/databases/$(database)/documents/listasProfesional/$(request.resource.data.listaId)).data.get('para', null) == 'algunos'
         && get(/databases/$(database)/documents/vinculos/$(request.auth.uid + '_' + request.resource.data.oyenteUid)).data.estado == 'activo';
       allow update: if false;
       allow delete: if request.auth != null
@@ -535,6 +669,9 @@ service cloud.firestore {
     // su propio audio de la biblioteca y para alguien con vínculo activo con
     // él; lo leen él y esa persona; retirarlo es borrarlo (solo él). El id
     // impide enviar dos veces lo mismo a la misma persona (no se puede pisar).
+    // Con una nota opcional para esa persona (como mucho 500 caracteres) que
+    // el profesional puede cambiar después. Un audio «Hecho para» una
+    // persona solo se le envía a ella.
     match /enviosAudio/{envioId} {
       allow read: if request.auth != null
         && (request.auth.uid == resource.data.profesionalUid
@@ -542,7 +679,10 @@ service cloud.firestore {
       allow create: if request.auth != null
         && esCuentaProfesional()
         && request.resource.data.keys().hasAll(['profesionalUid', 'audioId', 'oyenteUid', 'creadoEn'])
-        && request.resource.data.keys().hasOnly(['profesionalUid', 'audioId', 'oyenteUid', 'creadoEn'])
+        && request.resource.data.keys().hasOnly(['profesionalUid', 'audioId', 'oyenteUid', 'creadoEn', 'nota', 'actualizadoEn'])
+        && (!('nota' in request.resource.data)
+            || (request.resource.data.nota is string && request.resource.data.nota.size() <= 500))
+        && (!('actualizadoEn' in request.resource.data) || request.resource.data.actualizadoEn == request.time)
         && request.resource.data.profesionalUid == request.auth.uid
         && request.resource.data.audioId is string
         && request.resource.data.oyenteUid is string
@@ -551,8 +691,16 @@ service cloud.firestore {
         && request.resource.data.creadoEn == request.time
         && get(/databases/$(database)/documents/audiosProfesional/$(request.resource.data.audioId)).data.profesionalUid == request.auth.uid
         && get(/databases/$(database)/documents/audiosProfesional/$(request.resource.data.audioId)).data.tipo == 'biblioteca'
+        && get(/databases/$(database)/documents/audiosProfesional/$(request.resource.data.audioId)).data.get('hechoPara', request.resource.data.oyenteUid) == request.resource.data.oyenteUid
         && get(/databases/$(database)/documents/vinculos/$(request.auth.uid + '_' + request.resource.data.oyenteUid)).data.estado == 'activo';
-      allow update: if false;
+      // Solo su profesional, y solo la nota (con la hora del cambio).
+      allow update: if request.auth != null
+        && esCuentaProfesional()
+        && request.auth.uid == resource.data.profesionalUid
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['nota', 'actualizadoEn'])
+        && request.resource.data.nota is string
+        && request.resource.data.nota.size() <= 500
+        && request.resource.data.actualizadoEn == request.time;
       allow delete: if request.auth != null
         && request.auth.uid == resource.data.profesionalUid;
     }
@@ -667,10 +815,12 @@ service cloud.firestore {
     // en los dos modos.
     // - Solo el profesional añade y quita correos, contándolos en
     //   invitaciones/{uid} (como mucho maxInvitados()).
-    // - Al quitar uno, si esa persona ya entró, su vínculo se borra en la
-    //   misma escritura: no puede quedar con acceso.
+    // - Al quitar uno, si esa persona ya entró, su vínculo pasa a
+    //   'inactivo' en la misma escritura: no puede quedar con acceso.
     // - La lista entera solo la lee su profesional; cada persona solo ve las
     //   entradas con su propio correo.
+    // - Sus grupos (grupos y gruposDesde) los pone solo el profesional, al
+    //   añadirla o después; su vínculo lleva siempre los mismos.
     function correoDeLaCuenta() {
       return request.auth.token.email.lower();
     }
@@ -697,7 +847,10 @@ service cloud.firestore {
       allow create: if request.auth != null
         && esCuentaProfesional()
         && request.resource.data.keys().hasAll(['profesionalUid', 'correo', 'oyenteUid', 'creadoEn'])
-        && request.resource.data.keys().hasOnly(['profesionalUid', 'correo', 'oyenteUid', 'creadoEn'])
+        && request.resource.data.keys().hasOnly(['profesionalUid', 'correo', 'oyenteUid', 'creadoEn', 'grupos', 'gruposDesde'])
+        && (!('grupos' in request.resource.data)
+            || listaDeGruposValida(request.resource.data.grupos, maxGruposPorPersona()))
+        && (!('gruposDesde' in request.resource.data) || gruposDesdeValido(request.resource.data.gruposDesde))
         && request.resource.data.profesionalUid == request.auth.uid
         && correoValido(request.resource.data.correo)
         && invitadoId == request.auth.uid + '__' + request.resource.data.correo
@@ -706,28 +859,51 @@ service cloud.firestore {
         && getAfter(/databases/$(database)/documents/invitaciones/$(request.auth.uid)).data.invitados
              == get(/databases/$(database)/documents/invitaciones/$(request.auth.uid)).data.get('invitados', 0) + 1
         && getAfter(/databases/$(database)/documents/invitaciones/$(request.auth.uid)).data.ultimoCorreo == request.resource.data.correo;
-      // La persona de ese correo anota su uid al entrar, en la misma
-      // escritura que crea su vínculo. Nada más cambia.
+      // Dos casos:
+      // - La persona de ese correo anota su uid al entrar, en la misma
+      //   escritura que crea (o reactiva) su vínculo. Nada más cambia.
+      // - Su profesional cambia sus grupos; si ya entró, su vínculo cambia
+      //   igual en la misma escritura.
       allow update: if request.auth != null
-        && correoVerificado()
-        && resource.data.correo == correoDeLaCuenta()
-        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['oyenteUid'])
-        && request.resource.data.oyenteUid == request.auth.uid
-        && (resource.data.oyenteUid == null || resource.data.oyenteUid == request.auth.uid)
-        && existsAfter(/databases/$(database)/documents/vinculos/$(resource.data.profesionalUid + '_' + request.auth.uid));
-      // Solo su profesional; contándolo, y sin dejar vínculo detrás.
+        && (
+          (correoVerificado()
+            && resource.data.correo == correoDeLaCuenta()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['oyenteUid'])
+            && request.resource.data.oyenteUid == request.auth.uid
+            && (resource.data.oyenteUid == null || resource.data.oyenteUid == request.auth.uid)
+            && existsAfter(/databases/$(database)/documents/vinculos/$(resource.data.profesionalUid + '_' + request.auth.uid)))
+          || (resource.data.profesionalUid == request.auth.uid
+            && esCuentaProfesional()
+            && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['grupos', 'gruposDesde'])
+            && listaDeGruposValida(request.resource.data.get('grupos', []), maxGruposPorPersona())
+            && gruposDesdeValido(request.resource.data.get('gruposDesde', {}))
+            && (resource.data.oyenteUid == null
+                || !existsAfter(/databases/$(database)/documents/vinculos/$(request.auth.uid + '_' + resource.data.oyenteUid))
+                || (getAfter(/databases/$(database)/documents/vinculos/$(request.auth.uid + '_' + resource.data.oyenteUid)).data.get('grupos', [])
+                      == request.resource.data.get('grupos', [])
+                    && getAfter(/databases/$(database)/documents/vinculos/$(request.auth.uid + '_' + resource.data.oyenteUid)).data.get('gruposDesde', {})
+                      == request.resource.data.get('gruposDesde', {}))))
+        );
+      // Solo su profesional; contándolo, y sin dejar acceso detrás: si esa
+      // persona ya entró, su vínculo pasa a 'inactivo' (o se borra) en la
+      // misma escritura.
       allow delete: if request.auth != null
         && resource.data.profesionalUid == request.auth.uid
         && getAfter(/databases/$(database)/documents/invitaciones/$(request.auth.uid)).data.invitados
              == get(/databases/$(database)/documents/invitaciones/$(request.auth.uid)).data.get('invitados', 0) - 1
         && getAfter(/databases/$(database)/documents/invitaciones/$(request.auth.uid)).data.ultimoCorreo == resource.data.correo
         && (resource.data.oyenteUid == null
-            || !existsAfter(/databases/$(database)/documents/vinculos/$(request.auth.uid + '_' + resource.data.oyenteUid)));
+            || !existsAfter(/databases/$(database)/documents/vinculos/$(request.auth.uid + '_' + resource.data.oyenteUid))
+            || getAfter(/databases/$(database)/documents/vinculos/$(request.auth.uid + '_' + resource.data.oyenteUid)).data.estado == 'inactivo');
     }
 
     // vinculos/{profesionalUid}_{oyenteUid}. Cada parte lee los suyos, y
     // cada una puede comprobar uno suyo aunque no exista: la persona, si el
     // id acaba en su uid; el profesional, si empieza por el suyo.
+    // estado: 'activo', 'pausado' (lo pausa su profesional) o 'inactivo'
+    // (su correo ya no está en la lista: sin acceso, pero se guardan sus
+    // cosas por si vuelve). Solo 'activo' da acceso a algo.
+    // grupos y gruposDesde: los mismos que su entrada de la lista.
     match /vinculos/{vinculoId} {
       allow read: if request.auth != null
         && (resource == null
@@ -741,7 +917,11 @@ service cloud.firestore {
       allow create: if request.auth != null
         && correoVerificado()
         && request.resource.data.keys().hasAll(['profesionalUid', 'oyenteUid', 'estado', 'creadoEn', 'oyenteNombre', 'oyenteEmail'])
-        && request.resource.data.keys().hasOnly(['profesionalUid', 'oyenteUid', 'estado', 'creadoEn', 'oyenteNombre', 'oyenteEmail'])
+        && request.resource.data.keys().hasOnly(['profesionalUid', 'oyenteUid', 'estado', 'creadoEn', 'oyenteNombre', 'oyenteEmail', 'grupos', 'gruposDesde'])
+        && request.resource.data.get('grupos', [])
+             == getAfter(/databases/$(database)/documents/invitados/$(request.resource.data.profesionalUid + '__' + correoDeLaCuenta())).data.get('grupos', [])
+        && request.resource.data.get('gruposDesde', {})
+             == getAfter(/databases/$(database)/documents/invitados/$(request.resource.data.profesionalUid + '__' + correoDeLaCuenta())).data.get('gruposDesde', {})
         && request.resource.data.oyenteUid == request.auth.uid
         && request.resource.data.profesionalUid is string
         && request.resource.data.profesionalUid != request.auth.uid
@@ -753,17 +933,26 @@ service cloud.firestore {
         && request.resource.data.oyenteNombre.size() <= 100
         && (!('name' in request.auth.token) || request.resource.data.oyenteNombre == request.auth.token.name)
         && getAfter(/databases/$(database)/documents/invitados/$(request.resource.data.profesionalUid + '__' + correoDeLaCuenta())).data.oyenteUid == request.auth.uid;
-      // Dos casos:
-      // - Su profesional, y una de estas dos cosas:
+      // Casos:
+      // - Su profesional, y una de estas cosas:
       //   · Pausar o reanudar (página «Oyentes»): solo el estado (entre
-      //     activo y pausado; otros estados futuros, como una baja del oyente,
-      //     no se pueden revertir) y la hora del cambio.
+      //     activo y pausado) y la hora del cambio.
+      //   · Pasarlo a 'inactivo' al quitar su correo de la lista, en la
+      //     misma escritura (su correo ya no está después).
       //   · audiosBiblioteca: los audios de su Biblioteca que esta persona
-      //     puede oír (sus envíos y sus programas privados). storage.rules lo
-      //     mira aquí para no pasar de dos documentos por descarga. Como
-      //     mucho 200, los que caben en la Biblioteca.
-      // - La propia persona: solo su nombre, y solo para poner el actual de
-      //   su cuenta de Google (también en pausa). Nada más.
+      //     puede oír (lo personal: sus envíos y sus listas y programas para
+      //     ella). storage.rules lo mira aquí para no pasar de dos
+      //     documentos por descarga. Como mucho 500, los que caben en la
+      //     Biblioteca. Con ellos, listas: las listas «para algunos» que
+      //     tiene ella sola (storage.rules las mira para su imagen), como
+      //     mucho 38 (30 propias y 8 de plantilla).
+      //   · Sus grupos, los mismos que su entrada de la lista, a la vez.
+      // - La propia persona:
+      //   · Solo su nombre, y solo para poner el actual de su cuenta de
+      //     Google (también en pausa o inactiva). Nada más.
+      //   · Reactivarlo si su correo vuelve a estar en la lista: de
+      //     'inactivo' a 'activo', con los grupos de su entrada, anotando su
+      //     uid en ella en la misma escritura.
       allow update: if request.auth != null
         && (
           (esCuentaProfesional()
@@ -775,17 +964,51 @@ service cloud.firestore {
                  && request.resource.data.estado != resource.data.estado
                  && request.resource.data.estadoCambiadoEn == request.time)
               || (request.resource.data.diff(resource.data).affectedKeys()
-                    .hasOnly(['audiosBiblioteca'])
-                  && request.resource.data.audiosBiblioteca is list
-                  && request.resource.data.audiosBiblioteca.size() <= 200)))
+                    .hasOnly(['estado', 'estadoCambiadoEn'])
+                  && resource.data.estado in ['activo', 'pausado']
+                  && request.resource.data.estado == 'inactivo'
+                  && request.resource.data.estadoCambiadoEn == request.time
+                  && resource.data.get('oyenteEmail', null) is string
+                  && !existsAfter(/databases/$(database)/documents/invitados/$(request.auth.uid + '__' + resource.data.oyenteEmail.lower())))
+              || (request.resource.data.diff(resource.data).affectedKeys()
+                    .hasOnly(['audiosBiblioteca', 'listas'])
+                  && request.resource.data.get('audiosBiblioteca', []) is list
+                  && request.resource.data.get('audiosBiblioteca', []).size() <= 500
+                  && request.resource.data.get('listas', []) is list
+                  && request.resource.data.get('listas', []).size() <= 38)
+              || (request.resource.data.diff(resource.data).affectedKeys()
+                    .hasOnly(['grupos', 'gruposDesde'])
+                  && resource.data.estado in ['activo', 'pausado']
+                  && listaDeGruposValida(request.resource.data.get('grupos', []), maxGruposPorPersona())
+                  && gruposDesdeValido(request.resource.data.get('gruposDesde', {}))
+                  && resource.data.get('oyenteEmail', null) is string
+                  && getAfter(/databases/$(database)/documents/invitados/$(request.auth.uid + '__' + resource.data.oyenteEmail.lower())).data.get('grupos', [])
+                       == request.resource.data.get('grupos', [])
+                  && getAfter(/databases/$(database)/documents/invitados/$(request.auth.uid + '__' + resource.data.oyenteEmail.lower())).data.get('gruposDesde', {})
+                       == request.resource.data.get('gruposDesde', {}))))
           || (request.auth.uid == resource.data.oyenteUid
             && 'name' in request.auth.token
             && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['oyenteNombre'])
             && request.resource.data.oyenteNombre == request.auth.token.name)
+          || (request.auth.uid == resource.data.oyenteUid
+            && correoVerificado()
+            && resource.data.estado == 'inactivo'
+            && request.resource.data.estado == 'activo'
+            && request.resource.data.diff(resource.data).affectedKeys()
+                 .hasOnly(['estado', 'estadoCambiadoEn', 'grupos', 'gruposDesde', 'oyenteNombre'])
+            && request.resource.data.estadoCambiadoEn == request.time
+            && resource.data.oyenteEmail == correoDeLaCuenta()
+            && (!('name' in request.auth.token) || request.resource.data.oyenteNombre == request.auth.token.name)
+            && getAfter(/databases/$(database)/documents/invitados/$(resource.data.profesionalUid + '__' + correoDeLaCuenta())).data.oyenteUid == request.auth.uid
+            && request.resource.data.get('grupos', [])
+                 == getAfter(/databases/$(database)/documents/invitados/$(resource.data.profesionalUid + '__' + correoDeLaCuenta())).data.get('grupos', [])
+            && request.resource.data.get('gruposDesde', {})
+                 == getAfter(/databases/$(database)/documents/invitados/$(resource.data.profesionalUid + '__' + correoDeLaCuenta())).data.get('gruposDesde', {}))
         );
       // Solo su profesional, y solo si el correo de esa persona ya no está
-      // en su lista (al quitarlo, en la misma escritura; o un vínculo
-      // antiguo cuyo correo ya no está). Solo quita acceso, nunca lo da.
+      // en su lista (al quitarlo, en la misma escritura; una persona
+      // inactiva al borrarla del todo; o un vínculo antiguo cuyo correo ya
+      // no está). Solo quita acceso, nunca lo da.
       allow delete: if request.auth != null
         && request.auth.uid == resource.data.profesionalUid
         && resource.data.get('oyenteEmail', null) is string

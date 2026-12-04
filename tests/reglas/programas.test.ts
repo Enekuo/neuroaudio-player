@@ -377,9 +377,12 @@ describe.each(MODOS)('modo «$nombre»', (modo) => {
       await assertFails(crear({ html: '<b>no</b>' }))
     })
 
-    it('«Para quién» no se cambia después; añadir y reordenar pasos, sí', async () => {
+    it('«Para quién» se puede cambiar (solo a un valor válido); añadir y reordenar pasos, también', async () => {
       const ref = doc(fs(PRO), 'programasProfesional', PRIVADO)
       await assertFails(
+        updateDoc(ref, { para: 'cualquiera', actualizadoEn: serverTimestamp() }),
+      )
+      await assertSucceeds(
         updateDoc(ref, { para: 'todos', actualizadoEn: serverTimestamp() }),
       )
       await assertSucceeds(
@@ -493,14 +496,19 @@ describe.each(MODOS)('modo «$nombre»', (modo) => {
       await assertSucceeds(deleteDoc(ref(PRO)))
     })
 
-    it('la lista de audios del vínculo: solo su profesional, solo ese campo y como mucho 200', async () => {
+    it('la lista de audios del vínculo: solo su profesional, solo ese campo y como mucho 500', async () => {
       const ref = (uid: string) => doc(fs(uid), 'vinculos', `${PRO}_${LUIS}`)
       await assertSucceeds(updateDoc(ref(PRO), { audiosBiblioteca: [B1, B2] }))
       await assertFails(updateDoc(ref(LUIS), { audiosBiblioteca: [B1] }))
       await assertFails(updateDoc(ref(OTRO_PRO), { audiosBiblioteca: [B1] }))
+      await assertSucceeds(
+        updateDoc(ref(PRO), {
+          audiosBiblioteca: Array.from({ length: 500 }, (_, i) => `a${i}`),
+        }),
+      )
       await assertFails(
         updateDoc(ref(PRO), {
-          audiosBiblioteca: Array.from({ length: 201 }, (_, i) => `a${i}`),
+          audiosBiblioteca: Array.from({ length: 501 }, (_, i) => `a${i}`),
         }),
       )
       // Junto con otro campo, no.

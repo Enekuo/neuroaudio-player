@@ -153,6 +153,18 @@ export async function guardarPerfil(
   })
 }
 
+/**
+ * Si una instantánea de vínculos ya está confirmada por el servidor. El
+ * vínculo que crea la propia app (al darle acceso, ActivadorDeAccesos) llega
+ * primero como escritura local, antes de existir en el servidor: si con eso
+ * se empezaran a leer los audios del profesional, las reglas aún no los
+ * dejarían, Firestore cerraría esas escuchas para siempre y no cargarían
+ * hasta recargar la página. Con la confirmación, ya los dejan.
+ */
+export const soloConfirmado = (snap: {
+  metadata: { hasPendingWrites: boolean }
+}) => !snap.metadata.hasPendingWrites
+
 export type VinculoDelOyente = {
   profesionalUid: string
   /** Cuándo se creó el vínculo (campo opcional `creadoEn`), si lo tiene. */
@@ -161,7 +173,8 @@ export type VinculoDelOyente = {
 
 /**
  * Escucha los vínculos activos del oyente. La consulta pide solo los suyos
- * (oyenteUid == su uid) y activos: es lo que permiten las reglas.
+ * (oyenteUid == su uid) y activos: es lo que permiten las reglas. Solo avisa
+ * con lo que ya ha confirmado el servidor (ver soloConfirmado).
  */
 export function escucharProfesionalesDelOyente(
   oyenteUid: string,
@@ -175,7 +188,9 @@ export function escucharProfesionalesDelOyente(
   )
   return onSnapshot(
     vinculos,
+    { includeMetadataChanges: true },
     (snap) =>
+      soloConfirmado(snap) &&
       onVinculos(
         snap.docs
           .map((d) => {
@@ -255,7 +270,8 @@ export function escucharVinculoActivo(
       where('oyenteUid', '==', oyenteUid),
       where('estado', '==', 'activo'),
     ),
-    (snap) => onVinculado(!snap.empty),
+    { includeMetadataChanges: true },
+    (snap) => soloConfirmado(snap) && onVinculado(!snap.empty),
     (error) => onError?.(error),
   )
 }
@@ -329,4 +345,79 @@ export async function cambiarEstadoVinculo(
     estado,
     estadoCambiadoEn: serverTimestamp(),
   })
+}
+
+/**
+ * Como escucharMisOyentes, pero solo los activos y en pausa (sin los
+ * inactivos, que ya no están en su lista): la página «Oyentes». Así el
+ * máximo de MAX_OYENTES cuenta solo a quienes están en su lista.
+ */
+export function escucharMisOyentesVigentes(
+  profesionalUid: string,
+  onOyentes: (oyentes: OyenteDelProfesional[]) => void,
+  onError?: (error: Error) => void,
+) {
+  return onSnapshot(
+    query(
+      collection(db, 'vinculos'),
+      where('profesionalUid', '==', profesionalUid),
+      where('estado', 'in', ['activo', 'pausado']),
+      limit(MAX_OYENTES),
+    ),
+    (snap) =>
+      onOyentes(
+        ordenarOyentes(
+          snap.docs.flatMap((d) => {
+            const oyente = oyenteDesdeVinculo(
+              d.data({ serverTimestamps: 'estimate' }),
+            )
+            return oyente && oyente.oyenteUid !== profesionalUid ? [oyente] : []
+          }),
+        ),
+      ),
+    (error) => onError?.(error),
+  )
+}
+
+/** Lo de su vínculo que necesita el oyente: desde cuándo y sus grupos. */
+export type MiVinculo = {
+  creadoEn: Date | null
+  /** Sus grupos con ese profesional (ids sin nombre: no ve los grupos). */
+  grupos: string[]
+  /** Desde cuándo está en cada grupo. */
+  gruposDesde: Record<string, Date | null>
+}
+
+/**
+ * Su vínculo con un profesional, en vivo (el día 1 de los programas y sus
+ * grupos, para pedir lo de sus grupos). null si no hay o no se puede leer.
+ */
+export function escucharMiVinculo(
+  profesionalUid: string,
+  oyenteUid: string,
+  onVinculo: (vinculo: MiVinculo | null) => void,
+) {
+  const fecha = (v: unknown) =>
+    v && typeof (v as { toDate?: unknown }).toDate === 'function'
+      ? (v as { toDate: () => Date }).toDate()
+      : null
+  return onSnapshot(
+    doc(db, 'vinculos', idVinculo(profesionalUid, oyenteUid)),
+    (snap) => {
+      if (!snap.exists()) return onVinculo(null)
+      const d = snap.data()
+      const desde =
+        d.gruposDesde && typeof d.gruposDesde === 'object' ? d.gruposDesde : {}
+      onVinculo({
+        creadoEn: fecha(d.creadoEn),
+        grupos: Array.isArray(d.grupos)
+          ? d.grupos.filter((g: unknown): g is string => typeof g === 'string')
+          : [],
+        gruposDesde: Object.fromEntries(
+          Object.entries(desde as Record<string, unknown>).map(([g, v]) => [g, fecha(v)]),
+        ),
+      })
+    },
+    () => onVinculo(null),
+  )
 }

@@ -1,27 +1,22 @@
 import {
-  arrayUnion,
   collection,
-  deleteDoc,
   doc,
   onSnapshot,
   query,
   serverTimestamp,
   setDoc,
-  updateDoc,
   where,
   writeBatch,
   type DocumentData,
 } from 'firebase/firestore'
 import { db } from '../../lib/firebase'
-import { idVinculo } from '../perfilProfesional/modelo'
-import type { CambiosDeAccesos } from './accesos'
+import { gruposDesdeCampo, gruposDesdeDesdeCampo } from '../grupos/modelo'
+import type { Operacion } from './planEscritura'
 import {
   completadosAlMarcar,
-  idAccesoPrograma,
   idProgresoPrograma,
   type AccesoPrograma,
   type AperturaPrograma,
-  type ParaPrograma,
   type ProgramaProfesional,
   type RitmoPrograma,
 } from './modelo'
@@ -29,8 +24,6 @@ import {
 const PROGRAMAS = 'programasProfesional'
 const ACCESOS = 'accesosPrograma'
 const PROGRESO = 'progresoPrograma'
-/** Escrituras por tanda (Firestore admite 500 por escritura). */
-const POR_TANDA = 450
 
 const texto = (v: unknown) => (typeof v === 'string' ? v : '')
 const fecha = (v: unknown) =>
@@ -57,10 +50,12 @@ function programaDesdeDocumento(
         ? d.ritmo
         : 'diario',
     ritmoDias: typeof d.ritmoDias === 'number' ? d.ritmoDias : null,
-    para: d.para === 'todos' ? 'todos' : 'personas',
+    para: d.para === 'todos' ? 'todos' : 'algunos',
     pasos: Array.isArray(d.pasos)
       ? d.pasos.filter((p: unknown): p is string => typeof p === 'string')
       : [],
+    grupos: gruposDesdeCampo(d.grupos),
+    gruposDesde: gruposDesdeDesdeCampo(d.gruposDesde),
     publicadoEn: fecha(d.publicadoEn),
     creadoEn: fecha(d.creadoEn),
     actualizadoEn: fecha(d.actualizadoEn),
@@ -146,143 +141,6 @@ const limpiar = (datos: DatosPrograma) => ({
   ritmoDias: datos.ritmo === 'dias' ? datos.ritmoDias : null,
   pasos: datos.pasos,
 })
-
-/** Crea un programa en borrador. «Para quién» no se cambia después. */
-export async function crearPrograma(
-  profesionalUid: string,
-  datos: DatosPrograma,
-  para: ParaPrograma,
-) {
-  const ref = doc(collection(db, PROGRAMAS))
-  await setDoc(ref, {
-    profesionalUid,
-    ...limpiar(datos),
-    estado: 'borrador',
-    para,
-    publicadoEn: null,
-    creadoEn: serverTimestamp(),
-    actualizadoEn: serverTimestamp(),
-  })
-  return ref.id
-}
-
-/** Edita nombre, descripción, apertura, ritmo y pasos (añadir, quitar, reordenar). */
-export async function actualizarPrograma(
-  programaId: string,
-  datos: DatosPrograma,
-) {
-  await updateDoc(doc(db, PROGRAMAS, programaId), {
-    ...limpiar(datos),
-    actualizadoEn: serverTimestamp(),
-  })
-}
-
-/**
- * Publica o pasa a borrador. La primera vez que se publica guarda la fecha
- * (el día 1 de un programa para todos), que ya no cambia.
- */
-export async function cambiarEstadoPrograma(
-  programa: Pick<ProgramaProfesional, 'id' | 'publicadoEn'>,
-  estado: 'borrador' | 'publicado',
-) {
-  await updateDoc(doc(db, PROGRAMAS, programa.id), {
-    estado,
-    ...(estado === 'publicado' && !programa.publicadoEn
-      ? { publicadoEn: serverTimestamp() }
-      : {}),
-    actualizadoEn: serverTimestamp(),
-  })
-}
-
-/** Borra un programa y a todas sus personas, en una sola escritura. */
-export async function borrarPrograma(
-  programaId: string,
-  accesos: Pick<AccesoPrograma, 'id'>[],
-) {
-  const lote = writeBatch(db)
-  lote.delete(doc(db, PROGRAMAS, programaId))
-  accesos.forEach((a) => lote.delete(doc(db, ACCESOS, a.id)))
-  await lote.commit()
-}
-
-/**
- * Da un programa privado a varias personas (con vínculo activo: lo exigen
- * las reglas), una escritura por persona para que una que falle no tumbe a
- * las demás. Si está publicado, en la misma escritura se le añaden sus
- * audios a la lista de su vínculo. Devuelve a quién no se pudo dar.
- */
-export async function darPrograma(
-  programa: Pick<
-    ProgramaProfesional,
-    'id' | 'profesionalUid' | 'estado' | 'pasos'
-  >,
-  oyenteUids: string[],
-) {
-  const resultados = await Promise.allSettled(
-    oyenteUids.map((oyenteUid) => {
-      const lote = writeBatch(db)
-      lote.set(doc(db, ACCESOS, idAccesoPrograma(programa.id, oyenteUid)), {
-        profesionalUid: programa.profesionalUid,
-        programaId: programa.id,
-        oyenteUid,
-        creadoEn: serverTimestamp(),
-      })
-      if (programa.estado === 'publicado' && programa.pasos.length > 0) {
-        lote.update(
-          doc(db, 'vinculos', idVinculo(programa.profesionalUid, oyenteUid)),
-          { audiosBiblioteca: arrayUnion(...programa.pasos) },
-        )
-      }
-      return lote.commit()
-    }),
-  )
-  return oyenteUids.filter((_, i) => resultados[i].status === 'rejected')
-}
-
-/**
- * Quita un programa privado a una persona: deja de verlo al momento. Sus
- * audios se le quitan de la lista del vínculo al recalcular los accesos
- * (los puede seguir teniendo por otro programa o un envío). Conserva su
- * progreso por si se le vuelve a dar.
- */
-export async function quitarPrograma(programaId: string, oyenteUid: string) {
-  await deleteDoc(doc(db, ACCESOS, idAccesoPrograma(programaId, oyenteUid)))
-}
-
-/**
- * Escribe lo que no cuadra de los accesos (ver accesos.ts): la lista de
- * audios de cada vínculo y las marcas de cada audio de la Biblioteca. Por
- * tandas, por si fueran muchas.
- */
-export async function aplicarCambiosDeAccesos(
-  profesionalUid: string,
-  cambios: CambiosDeAccesos,
-) {
-  const escrituras: ((lote: ReturnType<typeof writeBatch>) => void)[] = [
-    ...cambios.vinculos.map(
-      (v) => (lote: ReturnType<typeof writeBatch>) =>
-        lote.update(
-          doc(db, 'vinculos', idVinculo(profesionalUid, v.oyenteUid)),
-          {
-            audiosBiblioteca: v.audiosBiblioteca,
-          },
-        ),
-    ),
-    ...cambios.audios.map(
-      (a) => (lote: ReturnType<typeof writeBatch>) =>
-        lote.update(doc(db, 'audiosProfesional', a.audioId), {
-          publicoEnAudios: a.publicoEnAudios,
-          enProgramaPublico: a.enProgramaPublico,
-          actualizadoEn: serverTimestamp(),
-        }),
-    ),
-  ]
-  for (let i = 0; i < escrituras.length; i += POR_TANDA) {
-    const lote = writeBatch(db)
-    escrituras.slice(i, i + POR_TANDA).forEach((escribir) => escribir(lote))
-    await lote.commit()
-  }
-}
 
 /**
  * Quita un audio (que se va a borrar de Biblioteca) de los programas que lo
@@ -414,5 +272,94 @@ export async function marcarPaso(
       actualizadoEn: serverTimestamp(),
     },
     { merge: true },
+  )
+}
+
+// ---------- Guardar con «para quién» (junto con sus accesos) ----------
+
+/** Id para un programa nuevo (antes de crearlo). */
+export const nuevoIdPrograma = () => doc(collection(db, PROGRAMAS)).id
+
+/**
+ * La escritura de un programa nuevo (en borrador) con su «para quién»,
+ * para guardarla junto con sus accesos (guardarConAccesos). No escribe.
+ */
+export function operacionCrearPrograma(
+  profesionalUid: string,
+  programaId: string,
+  datos: DatosPrograma,
+  para: { para: 'todos' | 'algunos'; grupos: string[]; gruposDesde: Record<string, unknown> },
+): Operacion {
+  return {
+    tipo: 'set',
+    ruta: `${PROGRAMAS}/${programaId}`,
+    datos: {
+      profesionalUid,
+      ...limpiar(datos),
+      estado: 'borrador',
+      ...para,
+      publicadoEn: null,
+      creadoEn: serverTimestamp(),
+      actualizadoEn: serverTimestamp(),
+    },
+  }
+}
+
+/**
+ * La escritura de un cambio en un programa: sus datos, su estado (la
+ * primera vez que se publica guarda la fecha) o su «para quién». No escribe.
+ */
+export function operacionCambiarPrograma(
+  programa: Pick<ProgramaProfesional, 'id' | 'publicadoEn'>,
+  cambios: {
+    datos?: DatosPrograma
+    estado?: 'borrador' | 'publicado'
+    para?: { para: 'todos' | 'algunos'; grupos: string[]; gruposDesde: Record<string, unknown> }
+  },
+): Operacion {
+  return {
+    tipo: 'update',
+    ruta: `${PROGRAMAS}/${programa.id}`,
+    datos: {
+      ...(cambios.datos ? limpiar(cambios.datos) : {}),
+      ...(cambios.estado ? { estado: cambios.estado } : {}),
+      ...(cambios.estado === 'publicado' && !programa.publicadoEn
+        ? { publicadoEn: serverTimestamp() }
+        : {}),
+      ...(cambios.para ?? {}),
+      actualizadoEn: serverTimestamp(),
+    },
+  }
+}
+
+/**
+ * Los programas publicados de un profesional para los grupos de este
+ * oyente (las reglas solo dejan pedir los de sus grupos). Sin grupos, nada.
+ */
+export function escucharProgramasDeMisGrupos(
+  profesionalUid: string,
+  grupos: readonly string[],
+  onProgramas: (programas: ProgramaProfesional[]) => void,
+  onError?: (error: Error) => void,
+) {
+  if (grupos.length === 0) {
+    onProgramas([])
+    return () => {}
+  }
+  return onSnapshot(
+    query(
+      collection(db, PROGRAMAS),
+      where('profesionalUid', '==', profesionalUid),
+      where('estado', '==', 'publicado'),
+      where('grupos', 'array-contains-any', grupos.slice(0, 30)),
+    ),
+    (snap) =>
+      onProgramas(
+        snap.docs
+          .map((d) => programaDesdeDocumento(d.id, d.data()))
+          .filter((p) => p.para !== 'todos')
+          .sort(porCreacion),
+      ),
+    (error) => onError?.(error),
   )
 }

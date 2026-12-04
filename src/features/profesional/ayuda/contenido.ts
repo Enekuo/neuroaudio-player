@@ -118,13 +118,28 @@ export const AYUDA: Record<string, AyudaPagina> = {
   oyentes: {
     titulo: 'Oyentes',
     introduccion:
-      'Aquí ves a las personas vinculadas contigo. Mientras su vínculo esté activo, escuchan tus audios generales y todo lo que les envíes.',
+      'Aquí ves tu lista de Gmails y tus grupos. Mientras su vínculo esté activo, cada persona escucha tus audios generales, lo de sus grupos y todo lo que le envíes.',
     secciones: [
+      {
+        titulo: 'Invitar a alguien',
+        pasos: [
+          'Pulsa «Invitar oyente».',
+          'Escribe su Gmail y pulsa «Añadir». Si quieres, elige también un grupo.',
+          'Compártele tu enlace con «Copiar enlace», WhatsApp o Correo.',
+        ],
+        nota: 'Cuando entre en NeuroAudio con ese Gmail, por tu enlace o directamente, tendrá acceso a tu contenido al momento. El botón del enlace de la barra derecha abre esta misma ventana.',
+      },
       {
         titulo: 'La lista',
         texto: [
-          'Cuando una persona se vincula contigo, aparece en esta lista. De cada una ves su nombre, su estado («Activo» o «En pausa»), la fecha de entrada y cuántos audios de Biblioteca tiene.',
-          'Puedes buscar por nombre o correo y filtrar por estado. Pulsa una fila para abrir la ficha de esa persona.',
+          'En la pestaña «Oyentes» está cada Gmail de tu lista con su estado («Ha entrado», «Aún no ha entrado» o «En pausa»), sus grupos, la fecha y cuántos audios de Biblioteca tiene.',
+          'Puedes buscar por nombre o correo y filtrar por estado. Pulsa una fila para abrir la ficha de esa persona, o los tres puntos para ver su ficha, cambiar sus grupos, pausarla o quitarla de la lista.',
+        ],
+      },
+      {
+        titulo: 'Qué puede ver cada persona',
+        texto: [
+          'En la ficha, «Qué puede ver» lo separa en tres partes: lo que es para todos, lo de sus grupos y lo que es solo para esa persona. Solo cuenta lo publicado.',
         ],
       },
       {
@@ -135,18 +150,33 @@ export const AYUDA: Record<string, AyudaPagina> = {
         ],
       },
       {
+        titulo: 'Quitar de la lista',
+        texto: [
+          'Deja de tener acceso a tu contenido al momento y sigue en NeuroAudio como oyente. No se borra nada de lo suyo: si vuelves a añadir su Gmail, lo recupera al entrar.',
+        ],
+      },
+      {
+        titulo: 'Grupos',
+        texto: [
+          'Un grupo reúne a varias personas para darles las mismas listas o programas. Créalo en la pestaña «Grupos» con un nombre, una descripción si quieres y un color. Puedes tener hasta 30.',
+          'Para meter a alguien, abre el grupo y pulsa «Añadir personas», o usa «Cambiar grupos» en su menú. Una persona puede estar en 10 grupos como mucho.',
+          'Lo que es para todos lo ven todos, estén o no en un grupo. Tus oyentes no ven los grupos ni quién más está en ellos.',
+          'Eliminar un grupo no borra a las personas ni las listas: solo dejan de estar en él.',
+        ],
+      },
+      {
         titulo: 'Enviarle audios de Biblioteca',
         pasos: [
           'Abre la ficha de la persona.',
-          'Pulsa «Enviar desde Biblioteca».',
-          'Marca los audios (hasta 20 de una vez) y pulsa «Enviar».',
+          'Pulsa «Enviar audio»: se abre su tarjeta en Audios › «Para una persona».',
+          'Pulsa «Añadir desde Biblioteca», marca los audios (hasta 20 de una vez), escribe una nota si quieres y pulsa «Enviar».',
         ],
         nota: 'Los recibe en su sección «Para ti». Con «Cambiar por…» sustituyes un audio por otro, y con «Retirar» se lo quitas.',
       },
       {
         titulo: 'Crear un audio solo para esa persona',
         texto: [
-          'En la ficha, pulsa «Crear audio para esta persona». Ese audio solo lo ve y lo escucha ella.',
+          'En la ficha, pulsa «Crear audio para esta persona»: se abre su tarjeta en «Para una persona», donde lo subes con «Subir audio». Ese audio solo lo escucha ella.',
         ],
       },
       {
@@ -161,7 +191,7 @@ export const AYUDA: Record<string, AyudaPagina> = {
   'mis-audios': {
     titulo: 'Biblioteca',
     introduccion:
-      'La Biblioteca es tu almacén privado de audios. Subes cada audio una sola vez y después se lo envías a quien lo necesite. Nadie ve un audio de Biblioteca hasta que se lo envías.',
+      'La Biblioteca es tu almacén privado de audios. Aquí se guarda todo lo que subes, también lo que subes en Audios. Desde la Biblioteca no se envía nada a nadie.',
     secciones: [
       {
         titulo: 'Subir un audio',
@@ -171,15 +201,6 @@ export const AYUDA: Record<string, AyudaPagina> = {
           'Ponle un título. Si quieres, añade descripción, etiquetas e imagen.',
           'Pulsa «Guardar en Biblioteca».',
         ],
-      },
-      {
-        titulo: 'Enviar un audio a tus oyentes',
-        pasos: [
-          'Abre el menú del audio y pulsa «Enviar…».',
-          'Marca a las personas (hasta 20 de una vez).',
-          'Pulsa «Enviar».',
-        ],
-        nota: 'Lo reciben en su sección «Para ti». En esa misma ventana ves a quién se lo has enviado y puedes retirárselo.',
       },
       {
         titulo: 'Etiquetas',
@@ -203,7 +224,7 @@ export const AYUDA: Record<string, AyudaPagina> = {
       {
         titulo: 'Límite',
         texto: [
-          'Caben 200 audios. Si la Biblioteca está llena, borra alguno para subir otro.',
+          'Caben 500 audios. Si la Biblioteca está llena, borra alguno para subir otro.',
         ],
       },
     ],
@@ -255,11 +276,26 @@ export const AYUDA: Record<string, AyudaPagina> = {
       {
         titulo: 'Audios para una persona',
         pasos: [
-          'Abre la pestaña «Para una persona» y pulsa «Subir audio».',
-          'Elige para quién es.',
-          'Sube el archivo, ponle un título y pulsa «Publicar».',
+          'Abre la pestaña «Para una persona»: hay una tarjeta por cada persona, con cuántos audios tiene y cuándo recibió el último.',
+          'Entra en su tarjeta.',
+          'Pulsa «Añadir desde Biblioteca» para elegir audios que ya tienes, o «Subir audio» para uno nuevo.',
+          'Si quieres, escribe una nota para esa persona y pulsa «Enviar».',
         ],
-        nota: 'Solo esa persona lo ve y lo escucha. La persona no se puede cambiar después: si te equivocas, borra el audio y crea otro. Necesitas al menos un oyente con el vínculo activo.',
+        nota: 'Solo esa persona lo escucha, y nunca va a listas ni programas. Lo que subes aquí se guarda también en tu Biblioteca como «Hecho para» esa persona. La nota la puedes cambiar después con «Editar nota». Necesitas que su vínculo esté activo.',
+      },
+      {
+        titulo: 'Personas inactivas',
+        texto: [
+          'Al final de «Para una persona» están las personas que quitaste de tu lista. No tienen acceso a nada, pero sus audios se guardan.',
+          '«Volver a añadir» pone otra vez su Gmail en tu lista: al entrar, recupera todo lo suyo. «Eliminar sus audios» lo borra todo (sus audios, sus notas y su registro) y no se puede deshacer.',
+        ],
+      },
+      {
+        titulo: 'Listas y programas de un audio general',
+        texto: [
+          'En el menú de cada audio general, «Listas y programas…» te dice en cuáles está y te deja añadirlo a una lista o quitarlo.',
+          'Un audio general lo escuchan todos tus oyentes. Para darle algo solo a un grupo, usa en su lista audios de tu Biblioteca que no estén en Audios.',
+        ],
       },
       {
         titulo: 'Contenido de salud',
@@ -284,7 +320,7 @@ export const AYUDA: Record<string, AyudaPagina> = {
       {
         titulo: '¿Lista o programa?',
         texto: [
-          'Una lista es una colección por tema. Se hace con tus audios generales, los de la página Audios.',
+          'Una lista es una colección por tema. Se hace con audios de tu Biblioteca.',
           'Un programa es un recorrido con pasos y un ritmo. Se hace con audios de tu Biblioteca, y cada persona lleva su propio progreso.',
         ],
       },
@@ -294,9 +330,10 @@ export const AYUDA: Record<string, AyudaPagina> = {
           'En la pestaña «Listas», pulsa «Nueva lista».',
           'Elige «Empezar desde una lista ya hecha», con el nombre y la imagen de NeuroAudio, o «Crear desde cero».',
           'Pulsa «Añadir audios» y marca los que quieras.',
+          'En «¿Para quién es?», elige «Todos mis oyentes» o «Solo algunos».',
           'Pulsa «Publicar», o «Guardar borrador» si aún no quieres que se vea.',
         ],
-        nota: 'Una lista admite hasta 100 audios, y puedes tener hasta 30 listas propias. Los audios que estén en borrador no se ven dentro de la lista.',
+        nota: 'Una lista admite hasta 100 audios, y puedes tener hasta 30 listas propias. Los audios generales que ya estaban en una lista siguen en ella, pero esos los oyen todos tus oyentes.',
       },
       {
         titulo: 'Crear un programa',
@@ -305,7 +342,7 @@ export const AYUDA: Record<string, AyudaPagina> = {
           'Ponle un nombre y, si quieres, una descripción.',
           'Elige cómo se abre y el ritmo recomendado.',
           'Pulsa «Añadir audio de Biblioteca». Cada audio es un paso, hasta 50.',
-          'En «¿Para quién es?», elige «Todos mis oyentes» o «Personas concretas».',
+          'En «¿Para quién es?», elige «Todos mis oyentes» o «Solo algunos».',
           'Pulsa «Crear en borrador».',
           'Abre el programa y pulsa «Publicar».',
         ],
@@ -320,10 +357,12 @@ export const AYUDA: Record<string, AyudaPagina> = {
         ],
       },
       {
-        titulo: 'Para quién es un programa',
+        titulo: 'Para quién es una lista o un programa',
         texto: [
-          '«Todos mis oyentes»: lo ven todos tus oyentes con el vínculo activo, también los que lleguen después. Cada uno empieza desde el paso 1.',
-          '«Personas concretas»: solo lo ven las que tú elijas. Después puedes añadir o quitar personas desde la página del programa, con «Añadir persona».',
+          '«Todos mis oyentes»: lo ven todos tus oyentes con el vínculo activo, también los que lleguen después. En un programa, cada uno empieza desde el paso 1.',
+          '«Solo algunos»: lo ven las personas de los grupos que elijas y las que añadas una a una. Sin ningún grupo ni persona queda «Sin asignar»: solo lo ves tú.',
+          'Lo puedes cambiar cuando quieras: en el editor de la lista o con «Cambiar para quién es» en la página del programa. También desde la página de un grupo, con «Añadir listas y programas»: es lo mismo.',
+          'Cada tarjeta lleva su etiqueta «Para quién», y puedes filtrar por ella.',
         ],
       },
       {

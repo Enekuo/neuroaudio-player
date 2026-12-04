@@ -11,6 +11,7 @@ import {
   Timestamp,
   collection,
   deleteDoc,
+  deleteField,
   doc,
   getDoc,
   getDocs,
@@ -95,7 +96,8 @@ describe.each(MODOS)('modo «$nombre»', (modo) => {
       })
       await setDoc(
         doc(db, 'listasProfesional', PUBLICADA),
-        propia({ imagen: IMAGEN, creadoEn: ahora, actualizadoEn: ahora }),
+        // Como queda tras la migración: «para todos», explícito.
+        propia({ imagen: IMAGEN, para: 'todos', creadoEn: ahora, actualizadoEn: ahora }),
       )
       await setDoc(
         doc(db, 'listasProfesional', BORRADOR),
@@ -154,7 +156,7 @@ describe.each(MODOS)('modo «$nombre»', (modo) => {
       await assertFails(leer(OTRO_PRO, DE_PLANTILLA))
     })
 
-    it('un oyente con vínculo activo lee las publicadas (y la consulta de la app funciona)', async () => {
+    it('un oyente con vínculo activo lee las publicadas para todos (y la consulta de la app funciona)', async () => {
       await assertSucceeds(leer(OYENTE, PUBLICADA))
       const db = env.authenticatedContext(OYENTE).firestore()
       await assertSucceeds(
@@ -163,9 +165,37 @@ describe.each(MODOS)('modo «$nombre»', (modo) => {
             collection(db, 'listasProfesional'),
             where('profesionalUid', '==', PRO),
             where('estado', '==', 'publicado'),
+            where('para', '==', 'todos'),
           ),
         ),
       )
+      // Sin filtrar por «para», no (podría haber listas de otros grupos).
+      await assertFails(
+        getDocs(
+          query(
+            collection(db, 'listasProfesional'),
+            where('profesionalUid', '==', PRO),
+            where('estado', '==', 'publicado'),
+          ),
+        ),
+      )
+    })
+
+    it('una lista de antes, sin «para», no la ve ningún oyente hasta la migración; su profesional la pasa a «para todos»', async () => {
+      await env.withSecurityRulesDisabled((ctx) =>
+        updateDoc(doc(ctx.firestore(), 'listasProfesional', PUBLICADA), {
+          para: deleteField(),
+        }),
+      )
+      await assertFails(leer(OYENTE, PUBLICADA))
+      // migrarListasSinPara: solo «para» y la hora del cambio.
+      await assertSucceeds(
+        updateDoc(doc(env.authenticatedContext(PRO).firestore(), 'listasProfesional', PUBLICADA), {
+          para: 'todos',
+          actualizadoEn: serverTimestamp(),
+        }),
+      )
+      await assertSucceeds(leer(OYENTE, PUBLICADA))
     })
 
     it('ningún oyente lee un borrador, ni lo lista', async () => {

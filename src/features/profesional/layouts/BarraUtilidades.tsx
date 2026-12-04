@@ -26,7 +26,7 @@ import {
 } from './utilidades'
 import PanelAyuda from '../ayuda/PanelAyuda'
 import PanelSoporte from '../soporte/PanelSoporte'
-import PanelInvitar from '../invitar/PanelInvitar'
+import DialogoInvitar from '../invitar/DialogoInvitar'
 import { useModoColor } from '../theme/modoColor'
 
 // Botón de icono de la barra (estilo consola de Firebase): círculo de 40 px
@@ -78,9 +78,10 @@ type Props = {
 
 /**
  * Utilidades del panel profesional (estilo consola de Firebase): avatar,
- * Ayuda, Soporte e Invitar arriba, y el cambio claro/oscuro abajo. Cada
- * uno abre un panel a la derecha (a la izquierda de la barra en
- * escritorio; todo el ancho en móvil). De momento, solo con «Próximamente».
+ * Ayuda, Soporte e Invitar arriba, y el cambio claro/oscuro abajo. Ayuda y
+ * Soporte abren un panel a la derecha (a la izquierda de la barra en
+ * escritorio; todo el ancho en móvil). Invitar abre la ventana «Invitar
+ * oyente» (la misma que el botón de la página Oyentes).
  */
 function BarraUtilidades({ vertical, avatar, contenedorPanel }: Props) {
   const [abierto, setAbierto] = useState<PanelUtilidad | null>(null)
@@ -89,6 +90,8 @@ function BarraUtilidades({ vertical, avatar, contenedorPanel }: Props) {
   // Ayuda a pantalla completa (escritorio): ocupa todo menos la barra de
   // utilidades, que sigue a la vista. Cada vez que se abre, empieza en pequeño.
   const [ayudaAmplia, setAyudaAmplia] = useState(false)
+  // «Invitar oyente» es una ventana, no un panel.
+  const [invitarAbierto, setInvitarAbierto] = useState(false)
   const { modo, alternarModo } = useModoColor()
   const oscuro = modo === 'dark'
   const botones = {
@@ -111,6 +114,10 @@ function BarraUtilidades({ vertical, avatar, contenedorPanel }: Props) {
   }
 
   const pulsar = (panel: PanelUtilidad) => {
+    if (panel === 'invitar') {
+      setInvitarAbierto(true)
+      return
+    }
     const siguiente = alternarPanel(abierto, panel)
     origen.current = siguiente ?? origen.current
     if (siguiente === null) cerrar()
@@ -169,9 +176,17 @@ function BarraUtilidades({ vertical, avatar, contenedorPanel }: Props) {
         ref={botones[panel]}
         disableFocusRipple
         aria-label={titulo}
-        aria-expanded={abierto === panel}
-        aria-controls={`pro-utilidad-${panel}`}
-        className={abierto === panel ? 'activo' : undefined}
+        {...(panel === 'invitar'
+          ? { 'aria-haspopup': 'dialog' as const }
+          : {
+              'aria-expanded': abierto === panel,
+              'aria-controls': `pro-utilidad-${panel}`,
+            })}
+        className={
+          abierto === panel || (panel === 'invitar' && invitarAbierto)
+            ? 'activo'
+            : undefined
+        }
         onClick={() => pulsar(panel)}
         sx={botonSx}
       >
@@ -347,8 +362,6 @@ function BarraUtilidades({ vertical, avatar, contenedorPanel }: Props) {
 
           {mostrado === 'soporte' ? (
             <PanelSoporte />
-          ) : mostrado === 'invitar' ? (
-            <PanelInvitar />
           ) : (
             <PanelAyuda
               key={aperturasAyuda}
@@ -358,6 +371,11 @@ function BarraUtilidades({ vertical, avatar, contenedorPanel }: Props) {
           )}
         </Drawer>,
       )}
+
+      <DialogoInvitar
+        abierto={invitarAbierto}
+        onCerrar={() => setInvitarAbierto(false)}
+      />
     </>
   )
 }

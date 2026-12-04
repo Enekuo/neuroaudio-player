@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from 'react'
+import { useAudiosDePasos } from '../../programasProfesional/useProgramasDelOyente'
 import { useLocation, useNavigate, useParams } from 'react-router-dom'
 import { useAuth } from '../../auth/context/AuthContext'
 import {
@@ -135,16 +136,32 @@ function ListaProfesionalOyentePage() {
   const datos = lista.estado === 'listo' ? lista.datos : null
   const imagen = useImagenLista(datos)
 
+  // Los de su Biblioteca (no están entre los generales ni los suyos): se
+  // leen uno a uno; los que no puede oír llegan como null y no salen.
+  const deBiblioteca = useAudiosDePasos(
+    useMemo(() => {
+      if (!datos || !generales || !paraMi) return []
+      const ya = new Set([...generales, ...paraMi].map((a) => a.id))
+      return datos.audios.filter((id) => !ya.has(id))
+    }, [datos, generales, paraMi]),
+  )
+
   // Sus audios, en el orden de la lista: solo los que puede escuchar.
   const audios = useMemo(() => {
     if (!datos || !generales || !paraMi) return null
     const porId = new Map(
-      [...generales, ...paraMi].map((a) => [a.id, a] as const),
+      [
+        ...generales,
+        ...paraMi,
+        ...Object.values(deBiblioteca).filter(
+          (a): a is AudioProfesional => a !== null && a.tipo === 'biblioteca',
+        ),
+      ].map((a) => [a.id, a] as const),
     )
     return audiosVisibles(datos, new Set(porId.keys())).map(
       (id) => porId.get(id) as AudioProfesional,
     )
-  }, [datos, generales, paraMi])
+  }, [datos, generales, paraMi, deBiblioteca])
 
   const volver = () => {
     // Si se llegó desde la app, atrás; si se abrió el enlace, a su página.

@@ -11,7 +11,7 @@
     "format": "prettier --write .",
     "test": "vitest run src",
     "legales:comprobar": "vitest run tests/legales",
-    "test:reglas": "npx -y firebase-tools@latest emulators:exec --config firebase.test.json --only firestore,storage --project demo-neuroaudio \"vitest run tests/reglas --no-file-parallelism\""
+    "test:reglas": "npx -y firebase-tools@latest emulators:exec --config firebase.test.json --only firestore,storage --project demo-neuroaudio \"vitest run tests/reglas --no-file-parallelism --hookTimeout=120000 --testTimeout=60000\""
   },
   "dependencies": {
     "@emotion/react": "^11.14.0",

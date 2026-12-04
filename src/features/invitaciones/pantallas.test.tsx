@@ -12,16 +12,13 @@ vi.mock('../cuenta/cuentaService', () => ({
 vi.mock('../cuenta/useCuenta', () => ({ useCuenta: vi.fn() }))
 
 const { VistaInvitacion } = await import('./InvitacionPage')
-const { VistaInvitar, PASOS_INVITAR } = await import(
-  '../profesional/invitar/PanelInvitar'
-)
+const { VistaInvitar } = await import('../profesional/invitar/DialogoInvitar')
 const { VistaAvisoDeAcceso } = await import('./AvisoDeAcceso')
 const { avisarNuevosAccesos, avisoDeAccesoActual, cerrarAvisoDeAcceso, vaciarAvisosDeAcceso } =
   await import('./avisosDeAcceso')
 const { enlaceInvitacion } = await import('./modelo')
 const { perfilVacio } = await import('../perfilProfesional/modelo')
 type EnlacePublico = import('./modelo').EnlacePublico
-type Invitado = import('./modelo').Invitado
 type Estado = import('./modelo').EstadoInvitacion | 'cargando'
 
 const ENLACE: EnlacePublico = {
@@ -128,72 +125,50 @@ describe('página de invitación /i/{token}', () => {
   })
 })
 
-describe('panel «Invitar»', () => {
+describe('ventana «Invitar oyente»', () => {
   const ENLACE_URL = enlaceInvitacion('lucia-Ab3dE5fG7hJ9kL1mN2pQ')
-  const invitado = (correo: string, oyenteUid: string | null): Invitado => ({
+  const GRUPO = {
+    id: 'lucia__grupo__Ab3dE5fG7hJ9kL1mN2pQ',
     profesionalUid: 'lucia',
-    correo,
-    oyenteUid,
+    nombre: 'Taller de enero',
+    descripcion: '',
+    color: 'verde' as const,
     creadoEn: null,
-  })
-  const pintar = (lista: Invitado[] | null, errorLista = false) =>
+    actualizadoEn: null,
+  }
+  const pintar = (cuantos: number | null, grupos = [GRUPO]) =>
     renderToStaticMarkup(
       <VistaInvitar
         enlace={ENLACE_URL}
-        lista={lista}
-        errorLista={errorLista}
-        onReintentarLista={() => {}}
+        cuantos={cuantos}
+        grupos={grupos}
         onAnadir={async () => null}
-        onQuitar={() => {}}
         onCopiar={() => {}}
         onCambiar={() => {}}
       />,
     )
 
-  it('tarjeta, el campo para añadir Gmails y el enlace', () => {
-    const t = texto(pintar([]))
-    expect(t).toContain('Tus clientes, con acceso al momento')
+  it('el campo para añadir un Gmail, la cuenta y el enlace', () => {
+    const t = texto(pintar(2))
     expect(t).toContain('Añade el Gmail de cada cliente.')
-    expect(t).toContain('Gmails con acceso')
-    expect(t).toContain('0 de 500')
+    expect(t).toContain('Gmail de tu cliente')
+    expect(t).toContain('2 de 500')
     expect(t).toContain('Añadir')
-    expect(t).toContain('Aún no has añadido ningún Gmail.')
     expect(t).toContain(ENLACE_URL)
     expect(t).toContain('Copiar enlace')
+    expect(t).toContain('Cambiar enlace')
     expect(t).not.toMatch(/solicitud/i)
   })
 
-  it('la lista: cada correo, si ya ha entrado y «Quitar»', () => {
-    const html = pintar([invitado('ana@gmail.com', 'ana'), invitado('luis@gmail.com', null)])
-    const t = texto(html)
-    expect(t).toContain('2 de 500')
-    expect(t).toContain('ana@gmail.com Ya ha entrado')
-    expect(t).toContain('luis@gmail.com Aún no ha entrado')
-    expect(html).toContain('aria-label="Quitar ana@gmail.com"')
-    expect(html).toContain('aria-label="Quitar luis@gmail.com"')
-  })
-
-  it('si la lista no carga, el aviso con «Reintentar»', () => {
-    const t = texto(pintar(null, true))
-    expect(t).toContain('No se pudo cargar tu lista.')
-    expect(t).toContain('Reintentar')
+  it('«Añadir también a un grupo», solo si tiene grupos', () => {
+    expect(texto(pintar(0))).toContain('Añadir también a un grupo (opcional)')
+    expect(texto(pintar(0, []))).not.toContain('Añadir también a un grupo')
   })
 
   it('WhatsApp y Correo con el texto ya escrito', () => {
-    const html = pintar([])
+    const html = pintar(0)
     expect(html).toContain('href="https://wa.me/?text=Hola%2C%20te%20invito')
     expect(html).toContain('href="mailto:?subject=Te%20invito%20a%20NeuroAudio&amp;body=Hola')
-  })
-
-  it('cómo funciona, en tres pasos; y cambiar el enlace', () => {
-    const t = texto(pintar([]))
-    for (const paso of PASOS_INVITAR) expect(t).toContain(paso)
-    expect(PASOS_INVITAR).toEqual([
-      'Añade el Gmail de tu cliente.',
-      'Compártele tu enlace.',
-      'Al entrar con ese Gmail, ya escucha tus audios.',
-    ])
-    expect(t).toContain('Cambiar enlace')
   })
 })
 

@@ -18,7 +18,17 @@ import {
   type EstadoNavegacion,
 } from '../dashboard/modelo'
 import { animacionEntrada } from '../theme/movimiento'
-import ChipPara from './ChipPara'
+import MenuItem from '@mui/material/MenuItem'
+import TextField from '@mui/material/TextField'
+import type { ProgramaProfesional } from '../../programasProfesional/modelo'
+import {
+  FILTROS_PARA,
+  paraQuienDePrograma,
+  tipoPara,
+  type TipoPara,
+} from '../../programasProfesional/paraQuien'
+import { useAccesos } from '../listas/ContextoAccesos'
+import { EtiquetaParaQuien } from '../paraQuien/ParaQuien'
 import DialogoPrograma from './DialogoPrograma'
 import { useDatosProgramas } from './useDatosProgramas'
 
@@ -34,6 +44,11 @@ function ProgramasDelProfesional({ uid }: { uid: string }) {
   const navigate = useNavigate()
   const [creando, setCreando] = useState(false)
   const [aviso, setAviso] = useState<string | null>(null)
+  const [filtroPara, setFiltroPara] = useState<'todas' | TipoPara>('todas')
+  const { grupos } = useAccesos()
+  const existentesGrupos = new Set(grupos.map((g) => g.id))
+  const paraDe = (p: ProgramaProfesional) =>
+    paraQuienDePrograma(p, accesosPorPrograma.get(p.id) ?? [])
 
   // «Crear un programa» desde el Dashboard: abre la creación al llegar
   // (cuando ya están los programas, para respetar el límite) y olvida el
@@ -126,10 +141,27 @@ function ProgramasDelProfesional({ uid }: { uid: string }) {
         <Box
           sx={{
             display: 'flex',
-            justifyContent: 'flex-end',
+            justifyContent: 'space-between',
+            alignItems: 'center',
+            gap: 1.5,
+            flexWrap: 'wrap',
             mb: 2,
           }}
         >
+          <TextField
+            select
+            size="small"
+            label="Para quién"
+            value={filtroPara}
+            onChange={(e) => setFiltroPara(e.target.value as 'todas' | TipoPara)}
+            sx={{ minWidth: 200 }}
+          >
+            {FILTROS_PARA.map((f) => (
+              <MenuItem key={f.valor} value={f.valor}>
+                {f.texto}
+              </MenuItem>
+            ))}
+          </TextField>
           {botonCrear('Nuevo programa')}
         </Box>
         <Paper
@@ -137,9 +169,14 @@ function ProgramasDelProfesional({ uid }: { uid: string }) {
           component="ul"
           sx={{ listStyle: 'none', m: 0, p: 0, overflow: 'hidden' }}
         >
-          {programas.map((p, indice) => {
+          {programas
+            .filter(
+              (p) =>
+                filtroPara === 'todas' ||
+                tipoPara(paraDe(p), existentesGrupos) === filtroPara,
+            )
+            .map((p, indice) => {
             const publicado = p.estado === 'publicado'
-            const personas = accesosPorPrograma.get(p.id)?.length ?? 0
             return (
               <Box
                 component="li"
@@ -176,7 +213,7 @@ function ProgramasDelProfesional({ uid }: { uid: string }) {
                     <Typography sx={{ minWidth: 0 }} noWrap>
                       {p.titulo}
                     </Typography>
-                    <ChipPara para={p.para} personas={personas} />
+                    <EtiquetaParaQuien paraQuien={paraDe(p)} grupos={grupos} />
                     {!publicado && (
                       <Chip size="small" variant="outlined" label="Borrador" />
                     )}

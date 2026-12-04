@@ -3,6 +3,7 @@ import {
   collection,
   deleteDoc,
   doc,
+  getCountFromServer,
   getDocs,
   onSnapshot,
   query,
@@ -97,6 +98,10 @@ function audioDesdeDocumento(id: string, d: DocumentData): AudioProfesional {
     enAudios: d.enAudios === true,
     publicoEnAudios: d.publicoEnAudios === true,
     enProgramaPublico: d.enProgramaPublico === true,
+    grupos: Array.isArray(d.grupos)
+      ? d.grupos.filter((g: unknown): g is string => typeof g === 'string')
+      : [],
+    hechoPara: typeof d.hechoPara === 'string' ? d.hechoPara : null,
     creadoEn: fecha(d.creadoEn),
     actualizadoEn: fecha(d.actualizadoEn),
   }
@@ -240,7 +245,7 @@ export function escucharAudio(
  * `limitesSubidaAudio/{uid}`, comprobado por las reglas). Storage solo admite
  * el archivo del audio reservado.
  */
-async function reservarSubidaAudio(uid: string, audioId: string) {
+export async function reservarSubidaAudio(uid: string, audioId: string) {
   const limite = doc(db, 'limitesSubidaAudio', uid)
   try {
     await runTransaction(db, async (tx) => {
@@ -390,6 +395,11 @@ export async function crearAudio(
   destinatarioUid: string | null = null,
   /** Audio de «Mis audios» (subido con `biblioteca` en subirAudio). */
   biblioteca = false,
+  /**
+   * En uno de la Biblioteca: «Hecho para» esta persona (uid). Solo se le
+   * envía a ella y nunca va a Audios, listas, programas ni grupos.
+   */
+  hechoPara: string | null = null,
 ) {
   await setDoc(doc(db, COLECCION, subido.audioId), {
     profesionalUid: uid,
@@ -401,6 +411,7 @@ export async function crearAudio(
     ...(biblioteca
       ? { etiquetas: normalizarEtiquetas(datos.etiquetas ?? []) }
       : {}),
+    ...(biblioteca && hechoPara ? { hechoPara } : {}),
     archivo: subido.archivo,
     duracionSegundos: subido.duracionSegundos,
     tamanoBytes: subido.tamanoBytes,
@@ -412,6 +423,63 @@ export async function crearAudio(
     creadoEn: serverTimestamp(),
     actualizadoEn: serverTimestamp(),
   })
+}
+
+/**
+ * Un audio subido en «Audios generales»: se guarda también en la Biblioteca,
+ * una sola vez y con el mismo archivo (sin copiarlo). Primero el audio de la
+ * Biblioteca (las reglas comprueban que existe antes de aceptar su general)
+ * y después, en una sola escritura, su general {id}__general en Audios, con
+ * el estado elegido (publicado o borrador) y el orden de la lista, y la
+ * marca «En Audios» en la Biblioteca. Se sube con `biblioteca` en
+ * subirAudio (carpeta de la Biblioteca).
+ */
+export async function crearAudioGeneralEnBiblioteca(
+  uid: string,
+  subido: AudioSubido,
+  datos: DatosAudio,
+  orden: number,
+) {
+  // En la Biblioteca no hay borrador: se guarda tal cual, sin etiquetas.
+  await crearAudio(uid, subido, { ...datos, estado: 'publicado', etiquetas: [] }, 0, null, true)
+  const lote = writeBatch(db)
+  lote.set(doc(db, COLECCION, idGeneralDeBiblioteca(subido.audioId)), {
+    profesionalUid: uid,
+    titulo: datos.titulo.trim(),
+    descripcion: datos.descripcion.trim(),
+    estado: datos.estado,
+    tipo: 'general',
+    destinatarioUid: null,
+    deMisAudios: subido.audioId,
+    archivo: subido.archivo,
+    duracionSegundos: subido.duracionSegundos,
+    tamanoBytes: subido.tamanoBytes,
+    contieneSalud: datos.contieneSalud,
+    orden,
+    portada: datos.portada ?? 'defecto',
+    portadaImagen:
+      datos.portada === 'propia' ? (datos.portadaImagen ?? null) : null,
+    creadoEn: serverTimestamp(),
+    actualizadoEn: serverTimestamp(),
+  })
+  lote.update(doc(db, COLECCION, subido.audioId), {
+    enAudios: true,
+    publicoEnAudios: datos.estado === 'publicado',
+    actualizadoEn: serverTimestamp(),
+  })
+  await lote.commit()
+}
+
+/** Cuántos audios tiene la Biblioteca del profesional (para su límite). */
+export async function contarMiBiblioteca(profesionalUid: string) {
+  const snap = await getCountFromServer(
+    query(
+      collection(db, COLECCION),
+      where('profesionalUid', '==', profesionalUid),
+      where('tipo', '==', 'biblioteca'),
+    ),
+  )
+  return snap.data().count
 }
 
 /** Lo que comparten un audio de Biblioteca y su general en Audios. */
@@ -650,6 +718,8 @@ function envioDesdeDocumento(id: string, d: DocumentData): EnvioAudio {
     audioId: texto(d.audioId),
     oyenteUid: texto(d.oyenteUid),
     creadoEn: fecha(d.creadoEn),
+    nota: texto(d.nota),
+    actualizadoEn: fecha(d.actualizadoEn),
   }
 }
 

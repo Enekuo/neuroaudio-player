@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { Link, Route, Routes, useLocation } from 'react-router-dom'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
 import Chip from '@mui/material/Chip'
@@ -9,23 +9,40 @@ import HelpOutlineRounded from '@mui/icons-material/HelpOutlineRounded'
 import { useAuth } from '../../auth/context/AuthContext'
 import { animacionEntrada } from '../theme/movimiento'
 import AudiosGenerales from './AudiosGenerales'
+import { ProveedorAccesos } from '../listas/ContextoAccesos'
 import AudiosPersonales from './AudiosPersonales'
+import PaginaPersona from './PaginaPersona'
 
 type Pestana = 'generales' | 'personales'
 
 /**
  * Página Audios del panel (/profesional/audios), con dos pestañas:
- * - «Audios generales»: la biblioteca que ven todos los oyentes con acceso.
- * - «Para una persona»: audios que solo ve y escucha un oyente concreto
- *   con vínculo activo (tipo `personal` + `destinatarioUid`).
+ * - «Audios generales» (/profesional/audios): los que ven todos tus
+ *   oyentes con acceso.
+ * - «Para una persona» (/profesional/audios/personas): una tarjeta por
+ *   persona; cada una abre lo suyo (/profesional/audios/personas/{uid}).
  */
 function AudiosPage() {
   const { user } = useAuth()
-  const [pestana, setPestana] = useState<Pestana>('generales')
+  const { pathname } = useLocation()
+  const pestana: Pestana = pathname.includes('/audios/personas')
+    ? 'personales'
+    : 'generales'
 
   if (!user) {
     return (
       <Alert severity="warning">Inicia sesión para gestionar tus audios.</Alert>
+    )
+  }
+
+  // La página de una persona es otra pantalla (sin cabecera ni pestañas).
+  if (/\/audios\/personas\/[^/]+/.test(pathname)) {
+    return (
+      <ProveedorAccesos uid={user.uid}>
+        <Routes>
+          <Route path="personas/:oyenteUid" element={<PaginaPersona uid={user.uid} />} />
+        </Routes>
+      </ProveedorAccesos>
     )
   }
 
@@ -66,19 +83,22 @@ function AudiosPage() {
 
       <Tabs
         value={pestana}
-        onChange={(_, valor: Pestana) => setPestana(valor)}
         aria-label="Tipos de audio"
         sx={{ mb: 3, borderBottom: 1, borderColor: 'divider' }}
       >
         <Tab
           value="generales"
           label="Audios generales"
+          component={Link}
+          to="/profesional/audios"
           id="pestana-generales"
           aria-controls="panel-audios"
         />
         <Tab
           value="personales"
           label="Para una persona"
+          component={Link}
+          to="/profesional/audios/personas"
           id="pestana-personales"
           aria-controls="panel-audios"
         />
@@ -94,7 +114,9 @@ function AudiosPage() {
         {pestana === 'generales' ? (
           <AudiosGenerales uid={user.uid} />
         ) : (
-          <AudiosPersonales uid={user.uid} />
+          <ProveedorAccesos uid={user.uid}>
+            <AudiosPersonales uid={user.uid} />
+          </ProveedorAccesos>
         )}
       </Box>
     </Box>

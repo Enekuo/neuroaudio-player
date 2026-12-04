@@ -1,4 +1,9 @@
 import { enlaceWeb } from '../../config/web'
+import {
+  gruposDesdeCampo,
+  gruposDesdeDesdeCampo,
+  type GruposDesde,
+} from '../grupos/modelo'
 
 /**
  * Enlace de invitación y lista de correos del profesional.
@@ -133,6 +138,9 @@ export type Invitado = {
   /** El uid de la persona cuando ya ha entrado con ese correo. */
   oyenteUid: string | null
   creadoEn: Date | null
+  /** Sus grupos (ids) y desde cuándo está en cada uno (tal cual, sin convertir). */
+  grupos: string[]
+  gruposDesde: GruposDesde
 }
 
 export const idInvitado = (profesionalUid: string, correo: string) =>
@@ -183,6 +191,8 @@ export function invitadoDesdeDocumento(
     correo: datos.correo,
     oyenteUid: typeof datos.oyenteUid === 'string' ? datos.oyenteUid : null,
     creadoEn: fecha(datos.creadoEn),
+    grupos: gruposDesdeCampo(datos.grupos),
+    gruposDesde: gruposDesdeDesdeCampo(datos.gruposDesde),
   }
 }
 

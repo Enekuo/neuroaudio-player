@@ -1,0 +1,124 @@
+.carga-pantalla {
+  min-height: 100dvh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-family: 'DM Sans', system-ui, -apple-system, 'Segoe UI', sans-serif;
+}
+
+/* Mismo fondo que el inicio de sesión (registro.css): manchas azul, celeste
+   y melocotón sobre gris claro. */
+.carga-pantalla--claro {
+  background:
+    radial-gradient(42vmax 38vmax at 8% 6%, rgba(52, 97, 255, 0.3), transparent 70%),
+    radial-gradient(34vmax 30vmax at 94% 8%, rgba(110, 200, 255, 0.22), transparent 70%),
+    radial-gradient(44vmax 40vmax at 96% 96%, rgba(255, 140, 80, 0.3), transparent 70%),
+    #f8f9fa;
+  color: #1f2430;
+  --carga-pista: rgba(52, 97, 255, 0.12);
+  --carga-subtitulo: #6b7285;
+}
+
+.carga-pantalla--oscuro {
+  background: #1b1c1f;
+  color: #f1f3f4;
+  --carga-pista: rgba(255, 255, 255, 0.12);
+  --carga-subtitulo: #9aa0a6;
+}
+
+.carga-pantalla__contenido {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 30px;
+  /* Tamaño del logotipo (LogoNeuroAudio). */
+  --logo-n: 44px;
+  --logo-texto: 32px;
+  /* Aparece tras un instante: si la carga es rápida, no llega a verse. */
+  opacity: 0;
+  animation: carga-aparecer 0.4s ease-out 0.15s forwards;
+}
+
+.carga-pantalla__pista {
+  position: relative;
+  width: 200px;
+  height: 5px;
+  border-radius: 3px;
+  background: var(--carga-pista);
+  overflow: hidden;
+}
+
+.carga-pantalla__barra {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 45%;
+  height: 100%;
+  border-radius: 3px;
+  background: linear-gradient(90deg, #3461ff, #8a6fd8, #ff9a62);
+  animation: carga-deslizar 1.4s cubic-bezier(0.45, 0, 0.25, 1) infinite;
+}
+
+.carga-pantalla__subtitulo {
+  margin-top: -12px;
+  font-size: 14px;
+  color: var(--carga-subtitulo);
+}
+
+/* Solo para lectores de pantalla. */
+.carga-pantalla__texto {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+@keyframes carga-deslizar {
+  from {
+    transform: translateX(-100%);
+  }
+  to {
+    transform: translateX(250%);
+  }
+}
+
+@keyframes carga-aparecer {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+/* Con movimiento reducido: sin desplazamiento al aparecer y la barra, más
+   despacio (sigue indicando que algo pasa). */
+@media (prefers-reduced-motion: reduce) {
+  .carga-pantalla__contenido {
+    animation-name: carga-aparecer-quieto;
+  }
+  .carga-pantalla__barra {
+    animation-duration: 3s;
+  }
+}
+
+.reduce-motion .carga-pantalla__contenido {
+  animation-name: carga-aparecer-quieto;
+}
+
+.reduce-motion .carga-pantalla__barra {
+  animation-duration: 3s;
+}
+
+@keyframes carga-aparecer-quieto {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}

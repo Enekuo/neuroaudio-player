@@ -1,3 +1,4 @@
+import { Link as EnlaceRouter } from 'react-router-dom'
 import { useEffect, useMemo, useState } from 'react'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
@@ -309,10 +310,13 @@ function AudiosParaLaPersona({
           }
         >
           <span>
+            {/* Se crea en su tarjeta de «Para una persona» (se guarda
+                también en la Biblioteca, con su nota). */}
             <Button
               variant="outlined"
               startIcon={<AddRounded />}
-              onClick={() => setEdicion({})}
+              component={EnlaceRouter}
+              to={`/profesional/audios/personas/${encodeURIComponent(oyente.oyenteUid)}`}
               disabled={!activo || !todos}
             >
               Crear audio para esta persona

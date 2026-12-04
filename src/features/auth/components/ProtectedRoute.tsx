@@ -1,4 +1,5 @@
-import { Navigate, Outlet } from 'react-router-dom'
+import { Navigate, Outlet, useLocation } from 'react-router-dom'
+import CargaPantalla from '../../../components/CargaPantalla'
 import { useCuenta } from '../../cuenta/useCuenta'
 import { RUTA_ELECCION, RUTA_LOGIN } from '../../cuenta/recorridos'
 
@@ -9,9 +10,11 @@ import { RUTA_ELECCION, RUTA_LOGIN } from '../../cuenta/recorridos'
  */
 function ProtectedRoute() {
   const { uid, cuenta, cargando } = useCuenta()
+  const { pathname } = useLocation()
 
   if (cargando) {
-    return <div className="auth-loading">Cargando...</div>
+    // Fondo claro en el panel profesional; oscuro en la app del oyente.
+    return <CargaPantalla tono={pathname.startsWith('/profesional') ? 'claro' : 'oscuro'} />
   }
 
   if (!uid) {

@@ -103,13 +103,14 @@ function ProgramaOyentePage() {
     return () => window.clearInterval(reloj)
   }, [])
 
-  const { paraTodos, privados } = useProgramasDelOyente(
+  const { paraTodos, privados, deGrupos } = useProgramasDelOyente(
     uid,
     user?.uid ?? null,
     vinculado === true,
   )
   const cargado = paraTodos !== null && privados !== null
-  const datos = [...(paraTodos ?? []), ...(privados ?? [])].find(
+  // Para todos, de sus grupos o solo para él.
+  const datos = [...(paraTodos ?? []), ...(deGrupos ?? []), ...(privados ?? [])].find(
     (p) => p.programa.id === programaId,
   )
   const programa: ProgramaProfesional | null = datos?.programa ?? null

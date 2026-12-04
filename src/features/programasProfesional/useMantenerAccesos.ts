@@ -5,12 +5,17 @@ import {
   escucharMisEnvios,
 } from '../audiosProfesional/audioProfesionalService'
 import type { AudioProfesional, EnvioAudio } from '../audiosProfesional/modelo'
+import {
+  escucharAccesosDeMisListas,
+  escucharMisListas,
+} from '../listasProfesional/listaProfesionalService'
+import type { ListaProfesional } from '../listasProfesional/modelo'
 import type { OyenteDelProfesional } from '../perfilProfesional/modelo'
 import { escucharMisOyentes } from '../perfilProfesional/perfilService'
-import { calcularAccesos } from './accesos'
+import { calcularAccesos, type AccesoLista, type DatosDeAccesos } from './accesos'
+import { repararAccesos } from './escribirConAccesos'
 import type { AccesoPrograma, ProgramaProfesional } from './modelo'
 import {
-  aplicarCambiosDeAccesos,
   escucharAccesosDeMisProgramas,
   escucharMisProgramas,
 } from './programaService'
@@ -21,6 +26,8 @@ type Datos = {
   envios: EnvioAudio[] | null
   programas: ProgramaProfesional[] | null
   accesos: AccesoPrograma[] | null
+  listas: ListaProfesional[] | null
+  accesosLista: AccesoLista[] | null
   oyentes: OyenteDelProfesional[] | null
 }
 
@@ -30,28 +37,20 @@ const VACIO: Datos = {
   envios: null,
   programas: null,
   accesos: null,
+  listas: null,
+  accesosLista: null,
   oyentes: null,
 }
 
 /**
- * Mantiene al día, mientras está montado, quién puede oír cada audio de la
- * Biblioteca (ver accesos.ts): la lista de cada vínculo y las marcas de
- * cada audio. La primera vez repara lo que ya existía (envíos y audios en
- * Audios de antes); después, cada cambio (enviar, retirar, publicar en
- * Audios, programas…) se escribe al momento. Solo escribe lo que no
- * cuadra, y no repite una escritura que ya ha fallado. Sin interfaz.
- *
- * Lo usan las páginas donde cambian esas cosas: Biblioteca, Audios y la
- * ficha de un oyente. Las consultas son las mismas que ya hacen esas
- * páginas (Firestore no las paga dos veces mientras coinciden).
+ * Todo lo que decide quién oye cada audio (ver accesos.ts), en vivo: null
+ * mientras carga o si algo no se pudo leer. Lo usan las páginas que cambian
+ * listas, programas o quién los tiene, para guardar el cambio y sus accesos
+ * en la misma escritura (guardarConAccesos).
  */
-export function useMantenerAccesos(uid: string) {
+export function useDatosAccesos(uid: string) {
   const [datos, setDatos] = useState<Datos>(VACIO)
   const [error, setError] = useState(false)
-  const intentado = useRef<string | null>(null)
-  const enMarcha = useRef(false)
-  // Al terminar una escritura se vuelve a mirar (por si cambió algo entre tanto).
-  const [pasada, setPasada] = useState(0)
 
   useEffect(() => {
     setDatos(VACIO)
@@ -67,35 +66,64 @@ export function useMantenerAccesos(uid: string) {
       escucharMisEnvios(uid, poner('envios'), fallo),
       escucharMisProgramas(uid, poner('programas'), fallo),
       escucharAccesosDeMisProgramas(uid, poner('accesos'), fallo),
+      escucharMisListas(uid, poner('listas'), fallo),
+      escucharAccesosDeMisListas(uid, poner('accesosLista'), fallo),
       escucharMisOyentes(uid, poner('oyentes'), fallo),
     ]
     return () => cancelar.forEach((c) => c())
   }, [uid])
 
-  const cambios = useMemo(() => {
-    const { biblioteca, generales, envios, programas, accesos, oyentes } = datos
+  const listos = useMemo<DatosDeAccesos | null>(() => {
+    const d = datos
     if (
       error ||
-      !biblioteca ||
-      !generales ||
-      !envios ||
-      !programas ||
-      !accesos ||
-      !oyentes
+      !d.biblioteca ||
+      !d.generales ||
+      !d.envios ||
+      !d.programas ||
+      !d.accesos ||
+      !d.listas ||
+      !d.accesosLista ||
+      !d.oyentes
     )
       return null
-    return calcularAccesos({
-      biblioteca,
-      generales,
-      envios,
-      programas,
-      accesos,
-      vinculos: oyentes,
-    })
+    return {
+      biblioteca: d.biblioteca,
+      generales: d.generales,
+      envios: d.envios,
+      programas: d.programas,
+      accesos: d.accesos,
+      listas: d.listas,
+      accesosLista: d.accesosLista,
+      vinculos: d.oyentes,
+    }
   }, [datos, error])
 
+  return { datos: listos, error }
+}
+
+/**
+ * Mantiene al día, mientras está montado, quién puede oír cada audio de la
+ * Biblioteca (ver accesos.ts): lo de cada vínculo y las marcas de cada
+ * audio. Repara lo que no cuadre (de antes, o de un cambio que falló a
+ * medias), en el orden seguro: primero quita, después da. Solo escribe lo
+ * que no cuadra, y no repite una escritura que ya ha fallado. Sin interfaz.
+ * Devuelve los datos, para guardar cambios con sus accesos.
+ *
+ * Lo usan las páginas donde cambian esas cosas: Biblioteca, Audios, Listas
+ * y programas, la ficha de un oyente y la página de un grupo.
+ */
+export function useMantenerAccesos(uid: string) {
+  const { datos, error } = useDatosAccesos(uid)
+  const intentado = useRef<string | null>(null)
+  const enMarcha = useRef(false)
+  // Al terminar una escritura se vuelve a mirar (por si cambió algo entre tanto).
+  const [pasada, setPasada] = useState(0)
+
+  const cambios = useMemo(() => (datos ? calcularAccesos(datos) : null), [datos])
+
   useEffect(() => {
-    if (!cambios || enMarcha.current) return
+    if (!cambios || !datos || enMarcha.current) return
     if (cambios.vinculos.length === 0 && cambios.audios.length === 0) {
       intentado.current = null
       return
@@ -104,7 +132,7 @@ export function useMantenerAccesos(uid: string) {
     if (firma === intentado.current) return
     intentado.current = firma
     enMarcha.current = true
-    aplicarCambiosDeAccesos(uid, cambios)
+    repararAccesos(uid, datos)
       .catch((e) =>
         console.error('No se pudieron actualizar los accesos de Biblioteca', e),
       )
@@ -112,5 +140,7 @@ export function useMantenerAccesos(uid: string) {
         enMarcha.current = false
         setPasada((n) => n + 1)
       })
-  }, [cambios, uid, pasada])
+  }, [cambios, datos, uid, pasada])
+
+  return { datos, error }
 }

@@ -13783,3 +13783,92 @@ input[type='submit']:active,
     transition: none;
   }
 }
+
+/* ---------- «Para ti» (Inicio y página del profesional) ---------- */
+/* Un bloque por profesional, arriba del todo en Inicio: su foto, «Para ti»
+   y lo que le ha preparado, en las filas de siempre. */
+.para-ti {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+  margin-bottom: 1.6rem;
+}
+
+.para-ti__cabecera {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  min-width: 0;
+}
+
+.para-ti__foto {
+  flex-shrink: 0;
+  border-radius: 50%;
+  text-decoration: none;
+}
+
+.para-ti__titulos {
+  min-width: 0;
+}
+
+.para-ti__antetitulo {
+  margin: 0 0 2px;
+  color: var(--text-secondary);
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+}
+
+.para-ti__titulo {
+  margin: 0;
+  color: var(--text);
+  font-size: 19px;
+  font-weight: 700;
+  letter-spacing: -0.2px;
+  overflow-wrap: anywhere;
+}
+
+/* La nota del profesional, debajo de su audio. */
+.para-ti__item {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.para-ti__nota {
+  margin: -0.1rem 0 0.6rem 3.6rem;
+  padding: 0.5rem 0.75rem;
+  border-left: 2px solid var(--border);
+  color: var(--text-secondary);
+  font-size: 0.86rem;
+  line-height: 1.45;
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+/* «Nuevo», junto al nombre, hasta que lo escucha. */
+.library-audio-row__distintivo {
+  display: inline-block;
+  margin-left: 0.5rem;
+  padding: 0.05rem 0.45rem;
+  border-radius: 999px;
+  background: var(--text);
+  color: var(--surface, #0f0f12);
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  vertical-align: 0.12em;
+  text-transform: uppercase;
+}
+
+@media (max-width: 600px) {
+  .para-ti__titulo {
+    font-size: 17px;
+  }
+
+  .para-ti__nota {
+    margin-left: 0.25rem;
+  }
+}

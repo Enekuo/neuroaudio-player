@@ -27,6 +27,8 @@ describe('ayuda: página marcada según la ruta', () => {
     expect(paginaDeRuta('/profesional/listas/programas/abc123')).toBe('listas')
     expect(paginaDeRuta('/profesional/listas/xyz')).toBe('listas')
     expect(paginaDeRuta('/profesional/oyentes/uid-de-alguien')).toBe('oyentes')
+    expect(paginaDeRuta('/profesional/oyentes/grupos')).toBe('oyentes')
+    expect(paginaDeRuta('/profesional/oyentes/grupos/g1')).toBe('oyentes')
     expect(paginaDeRuta('/profesional/ajustes/cuenta')).toBe('ajustes')
   })
 
@@ -144,15 +146,18 @@ describe('ayuda: textos definitivos', () => {
       'Ver cómo queda',
     ])
     expect(titulos('oyentes')).toEqual([
+      'Invitar a alguien',
       'La lista',
+      'Qué puede ver cada persona',
       'Pausar y reanudar',
+      'Quitar de la lista',
+      'Grupos',
       'Enviarle audios de Biblioteca',
       'Crear un audio solo para esa persona',
       'Nota privada',
     ])
     expect(titulos('mis-audios')).toEqual([
       'Subir un audio',
-      'Enviar un audio a tus oyentes',
       'Etiquetas',
       'Dónde más puedes usar estos audios',
       'Borrar un audio',
@@ -165,6 +170,8 @@ describe('ayuda: textos definitivos', () => {
       'Cambiar el orden',
       'Añadir desde Biblioteca',
       'Audios para una persona',
+      'Personas inactivas',
+      'Listas y programas de un audio general',
       'Contenido de salud',
       'Editar un audio',
     ])
@@ -173,7 +180,7 @@ describe('ayuda: textos definitivos', () => {
       'Crear una lista',
       'Crear un programa',
       'Cómo se abre un programa',
-      'Para quién es un programa',
+      'Para quién es una lista o un programa',
       'El progreso de cada persona',
       'Pasar a borrador o borrar',
     ])

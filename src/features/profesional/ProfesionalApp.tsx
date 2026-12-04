@@ -69,10 +69,12 @@ function ProfesionalApp() {
             {SECCIONES_PROFESIONAL.map((seccion) => (
               <Route
                 key={seccion.path}
-                // «Listas y programas» (pestañas y editor), «Oyentes» (ficha
-                // de cada persona) y «Ajustes» (sus páginas) tienen subrutas.
+                // «Listas y programas» (pestañas y editor), «Audios» (cada
+                // persona), «Oyentes» (ficha de cada persona) y «Ajustes» (sus
+                // páginas) tienen subrutas.
                 path={
                   seccion.path === 'listas' ||
+                  seccion.path === 'audios' ||
                   seccion.path === 'oyentes' ||
                   seccion.path === 'ajustes'
                     ? `${seccion.path}/*`

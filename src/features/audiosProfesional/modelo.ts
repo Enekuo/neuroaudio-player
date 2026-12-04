@@ -29,8 +29,11 @@ export type TipoAudio = 'general' | 'personal' | 'biblioteca'
 
 /** Límites de «Mis audios» (provisionales hasta que haya planes). */
 export const LIMITES_BIBLIOTECA = {
-  /** Audios en la biblioteca (lo controla la app; las reglas no cuentan). */
-  audios: 200,
+  /**
+   * Audios en la biblioteca (lo controla la app; las reglas no cuentan).
+   * Todo lo que se sube va a la Biblioteca, también desde Audios.
+   */
+  audios: 500,
   /** Personas a las que se envía un audio de una vez. */
   enviosALaVez: 20,
   /** Etiquetas por audio y largo de cada una (repetir en firestore.rules). */
@@ -69,7 +72,14 @@ export type EnvioAudio = {
   audioId: string
   oyenteUid: string
   creadoEn: Date | null
+  /** Nota para esa persona (vacía si no tiene). Se puede cambiar después. */
+  nota?: string
+  /** Último cambio de la nota (null si nunca). */
+  actualizadoEn?: Date | null
 }
+
+/** Largo máximo de la nota de un envío (también en las reglas). */
+export const MAX_NOTA_ENVIO = 500
 
 export function idEnvio(audioId: string, oyenteUid: string) {
   return `${audioId}__${oyenteUid}`
@@ -123,8 +133,18 @@ export type AudioProfesional = {
    * Storage para dejar oírlo a cualquier oyente vinculado.
    */
   publicoEnAudios: boolean
-  /** En uno de Biblioteca: está en un programa para todos publicado. */
+  /**
+   * En uno de Biblioteca: está en una lista o un programa para todos
+   * publicado.
+   */
   enProgramaPublico: boolean
+  /**
+   * En uno de Biblioteca: los grupos que lo oyen (los de las listas y
+   * programas publicados que lo contienen; los calcula el panel).
+   */
+  grupos?: string[]
+  /** En uno de Biblioteca «Hecho para» una persona: su uid (nunca va a listas). */
+  hechoPara?: string | null
   creadoEn: Date | null
   actualizadoEn: Date | null
 }

@@ -9,6 +9,7 @@ import EleccionPage from './features/cuenta/pages/EleccionPage'
 import InvitacionPage from './features/invitaciones/InvitacionPage'
 import ActivadorDeAccesos from './features/invitaciones/ActivadorDeAccesos'
 import MainLayout from './layouts/MainLayout'
+import CargaPantalla from './components/CargaPantalla'
 import LandingPage from './pages/LandingPage'
 import LegalPage from './pages/LegalPage'
 import ContactoPage from './pages/ContactoPage'
@@ -65,7 +66,7 @@ function App() {
           path="/profesional/*"
           element={
             <SoloProfesionales>
-              <Suspense fallback={<div style={{ minHeight: '100dvh', background: '#f8f9fa' }} />}>
+              <Suspense fallback={<CargaPantalla />}>
                 <ProfesionalApp />
               </Suspense>
             </SoloProfesionales>

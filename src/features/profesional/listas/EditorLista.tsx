@@ -42,13 +42,21 @@ import type { AudioProfesional } from '../../audiosProfesional/modelo'
 import { formatTime } from '../../library/utils/formatTime'
 import {
   ErrorLista,
-  actualizarLista,
   borrarImagenLista,
-  borrarLista,
-  crearListaDePlantilla,
-  crearListaPropia,
+  comprobarListaNueva,
+  operacionGuardarLista,
   subirImagenLista,
 } from '../../listasProfesional/listaProfesionalService'
+import type { OyenteDelProfesional } from '../../perfilProfesional/modelo'
+import type { DatosDeAccesos } from '../../programasProfesional/accesos'
+import { guardarConAccesos } from '../../programasProfesional/escribirConAccesos'
+import {
+  cambioParaLista,
+  paraQuienDeLista,
+  type ParaQuien,
+} from '../../programasProfesional/paraQuien'
+import { SelectorParaQuien } from '../paraQuien/ParaQuien'
+import { useAccesos } from './ContextoAccesos'
 import {
   LIMITES_LISTA,
   PLANTILLAS_LISTA,
@@ -73,14 +81,24 @@ type Borrador = {
   descripcion: string
   imagen: string | null
   audios: string[]
+  paraQuien: ParaQuien
 }
+
+const mismaLista = (a: readonly string[], b: readonly string[]) =>
+  a.length === b.length && a.every((x, i) => x === b[i])
+
+const mismoPara = (a: ParaQuien, b: ParaQuien) =>
+  a.todos === b.todos &&
+  mismaLista([...a.grupos].sort(), [...b.grupos].sort()) &&
+  mismaLista([...a.personas].sort(), [...b.personas].sort())
 
 const iguales = (a: Borrador, b: Borrador) =>
   a.titulo === b.titulo &&
   a.descripcion === b.descripcion &&
   a.imagen === b.imagen &&
   a.audios.length === b.audios.length &&
-  a.audios.every((id, i) => id === b.audios[i])
+  a.audios.every((id, i) => id === b.audios[i]) &&
+  mismoPara(a.paraQuien, b.paraQuien)
 
 /**
  * Editor de una lista del profesional (nueva o existente). Decide qué lista
@@ -90,6 +108,7 @@ function EditorLista({ datos }: { datos: DatosListas }) {
   const { listaId } = useParams()
   const [parametros] = useSearchParams()
   const { uid, listas, audios, error } = datos
+  const { accesos, error: errorAccesos } = useAccesos()
 
   // El id de una lista propia nueva se fija una vez (su imagen se sube a
   // una ruta con ese id antes de crear el documento).
@@ -99,14 +118,14 @@ function EditorLista({ datos }: { datos: DatosListas }) {
   // ya lo hace, con su aviso).
   const plantillaYaUsada = useRef<boolean | null>(null)
 
-  if (error) {
+  if (error || errorAccesos) {
     return (
       <Alert severity="error">
         No se pudieron cargar tus listas. Revisa tu conexión y vuelve a entrar.
       </Alert>
     )
   }
-  if (!listas || !audios) {
+  if (!listas || !audios || !accesos) {
     return (
       <Box sx={{ display: 'grid', placeItems: 'center', py: 8 }}>
         <CircularProgress aria-label="Cargando lista" />
@@ -124,7 +143,9 @@ function EditorLista({ datos }: { datos: DatosListas }) {
         </Box>
       )
     }
-    return <Formulario key={lista.id} datos={datos} lista={lista} />
+    return (
+      <Formulario key={lista.id} datos={datos} accesos={accesos} lista={lista} />
+    )
   }
 
   const plantillaId = parametros.get('plantilla')
@@ -138,7 +159,14 @@ function EditorLista({ datos }: { datos: DatosListas }) {
     if (plantillaYaUsada.current) {
       return <Navigate to={`/profesional/listas/${id}`} replace />
     }
-    return <Formulario key={id} datos={datos} nueva={{ id, plantillaId }} />
+    return (
+      <Formulario
+        key={id}
+        datos={datos}
+        accesos={accesos}
+        nueva={{ id, plantillaId }}
+      />
+    )
   }
 
   idNuevaPropia.current ??= huecoListaPropia(uid, listas)
@@ -156,6 +184,7 @@ function EditorLista({ datos }: { datos: DatosListas }) {
     <Formulario
       key={idNuevaPropia.current}
       datos={datos}
+      accesos={accesos}
       nueva={{ id: idNuevaPropia.current, plantillaId: null }}
     />
   )
@@ -176,15 +205,25 @@ function Volver() {
 
 type FormularioProps = {
   datos: DatosListas
+  /** Lo que decide quién oye cada audio (para guardar con sus accesos). */
+  accesos: DatosDeAccesos
   /** La lista que se edita… */
   lista?: ListaProfesional
   /** …o la que se va a crear. */
   nueva?: { id: string; plantillaId: string | null }
 }
 
-function Formulario({ datos, lista, nueva }: FormularioProps) {
+function Formulario({ datos, accesos, lista, nueva }: FormularioProps) {
   const { uid } = datos
-  const audios = datos.audios as AudioProfesional[]
+  const { grupos } = useAccesos()
+  const generales = datos.audios as AudioProfesional[]
+  // Se añaden desde la Biblioteca (menos los «Hecho para» una persona); los
+  // audios generales que ya estaban en la lista siguen valiendo.
+  const biblioteca = useMemo(
+    () => accesos.biblioteca.filter((a) => !a.hechoPara),
+    [accesos.biblioteca],
+  )
+  const audios = useMemo(() => [...generales, ...biblioteca], [generales, biblioteca])
   const navigate = useNavigate()
   const location = useLocation()
   const listaId = (lista?.id ?? nueva?.id) as string
@@ -194,12 +233,25 @@ function Formulario({ datos, lista, nueva }: FormularioProps) {
   const publicada = estado === 'publicado'
 
   const porId = useMemo(() => new Map(audios.map((a) => [a.id, a])), [audios])
+  const enBiblioteca = useMemo(() => new Set(biblioteca.map((a) => a.id)), [biblioteca])
 
   const inicialDe = (l?: ListaProfesional): Borrador => ({
     titulo: l?.titulo ?? '',
     descripcion: l?.descripcion ?? '',
     imagen: l?.imagen ?? null,
-    audios: l?.audios ?? [],
+    // Un general añadido desde Biblioteca ({id}__general) es el mismo audio
+    // que su original: se guarda el de la Biblioteca.
+    audios: [
+      ...new Set(
+        (l?.audios ?? []).map((id) => {
+          const original = id.endsWith('__general') ? id.slice(0, -'__general'.length) : null
+          return original && enBiblioteca.has(original) ? original : id
+        }),
+      ),
+    ],
+    paraQuien: l
+      ? paraQuienDeLista(l, accesos.accesosLista ?? [])
+      : { todos: true, grupos: [], personas: [] },
   })
   const [inicial, setInicial] = useState<Borrador>(() => inicialDe(lista))
   const [borrador, setBorrador] = useState<Borrador>(() => inicialDe(lista))
@@ -237,7 +289,12 @@ function Formulario({ datos, lista, nueva }: FormularioProps) {
   const enLista = borrador.audios.filter((id) => porId.has(id))
   const enBorrador = enLista
     .map((id) => porId.get(id) as AudioProfesional)
-    .filter((a) => a.estado === 'borrador')
+    .filter((a) => a.tipo !== 'biblioteca' && a.estado === 'borrador')
+  // En una lista «solo para algunos», un audio general lo oyen igualmente
+  // todos tus oyentes (está en Audios).
+  const generalesEnLista = borrador.paraQuien.todos
+    ? []
+    : enLista.filter((id) => porId.get(id)?.tipo === 'general')
   const hayCambios = !lista || !iguales(borrador, inicial)
 
   // Al salir de la página, fuera las imágenes subidas y no guardadas.
@@ -323,10 +380,49 @@ function Formulario({ datos, lista, nueva }: FormularioProps) {
 
     setGuardando(true)
     try {
-      if (lista) await actualizarLista(lista, datosLista)
-      else if (plantillaId)
-        await crearListaDePlantilla(uid, plantillaId, datosLista)
-      else await crearListaPropia(uid, listaId, datosLista)
+      if (!lista) await comprobarListaNueva(listaId, plantillaId)
+      const antes = lista
+        ? paraQuienDeLista(lista, accesos.accesosLista ?? [])
+        : { todos: false, grupos: [], personas: [] }
+      const para = cambioParaLista(
+        uid,
+        listaId,
+        antes,
+        borrador.paraQuien,
+        accesos.accesosLista ?? [],
+      )
+      const principal = operacionGuardarLista(
+        uid,
+        listaId,
+        plantillaId,
+        Boolean(lista),
+        datosLista,
+        para.campos,
+      )
+      const despues: ListaProfesional = {
+        ...(lista ?? {
+          id: listaId,
+          profesionalUid: uid,
+          tipo: 'lista' as const,
+          plantillaId,
+          creadoEn: null,
+          actualizadoEn: null,
+        }),
+        ...datosLista,
+        ...para.campos,
+      }
+      await guardarConAccesos(uid, accesos, {
+        principal: [principal],
+        quitan: para.quitan,
+        dan: para.dan,
+        despues: {
+          listas: [
+            ...(accesos.listas ?? []).filter((l) => l.id !== listaId),
+            despues,
+          ],
+          accesosLista: para.accesos,
+        },
+      })
 
       // Guardada: fuera las imágenes que ya no se usan.
       const sobrantes = [...pendientes.current].filter(
@@ -371,7 +467,23 @@ function Formulario({ datos, lista, nueva }: FormularioProps) {
     if (!lista) return
     setGuardando(true)
     try {
-      await borrarLista(lista)
+      // La lista y sus personas fuera, y sus accesos, a la vez.
+      const sinNadie = cambioParaLista(
+        uid,
+        lista.id,
+        paraQuienDeLista(lista, accesos.accesosLista ?? []),
+        { todos: false, grupos: [], personas: [] },
+        accesos.accesosLista ?? [],
+      )
+      await guardarConAccesos(uid, accesos, {
+        principal: [{ tipo: 'delete', ruta: `listasProfesional/${lista.id}` }],
+        quitan: sinNadie.quitan,
+        despues: {
+          listas: (accesos.listas ?? []).filter((l) => l.id !== lista.id),
+          accesosLista: sinNadie.accesos,
+        },
+      })
+      if (lista.imagen) await borrarImagenLista(uid, lista.id, lista.imagen)
       pendientes.current.forEach(
         (id) => void borrarImagenLista(uid, listaId, id),
       )
@@ -524,6 +636,21 @@ function Formulario({ datos, lista, nueva }: FormularioProps) {
             helperText={`${borrador.descripcion.length}/${LIMITES_LISTA.descripcion}`}
           />
         </Box>
+      </Paper>
+
+      <Paper
+        variant="outlined"
+        sx={[{ p: { xs: 2, sm: 3 }, mb: 3 }, animacionEntrada({ retardo: 60 })]}
+      >
+        <SelectorParaQuien
+          valor={borrador.paraQuien}
+          onCambiar={(paraQuien) => cambiar({ paraQuien })}
+          grupos={grupos}
+          oyentes={accesos.vinculos as OyenteDelProfesional[]}
+          maximoPersonas={100}
+          deshabilitado={guardando}
+          textoTodos="La ven todos tus oyentes con vínculo activo, también los que lleguen después."
+        />
       </Paper>
 
       {/* Audios de la lista. */}
@@ -690,6 +817,14 @@ function Formulario({ datos, lista, nueva }: FormularioProps) {
         </Paper>
       )}
 
+      {generalesEnLista.length > 0 && (
+        <Alert severity="info" sx={{ mb: 2 }}>
+          {generalesEnLista.length === 1
+            ? 'Un audio de esta lista es un audio general: lo oyen todos tus oyentes, también los que no tienen la lista. Para que sea solo de esta lista, usa uno de tu Biblioteca que no esté en Audios.'
+            : `${generalesEnLista.length} audios de esta lista son audios generales: los oyen todos tus oyentes, también los que no tienen la lista. Para que sean solo de esta lista, usa audios de tu Biblioteca que no estén en Audios.`}
+        </Alert>
+      )}
+
       {errores.length > 0 && (
         <Alert severity="error" sx={{ mb: 2 }}>
           {errores.map((e) => (
@@ -757,7 +892,7 @@ function Formulario({ datos, lista, nueva }: FormularioProps) {
 
       {anadiendo && (
         <DialogoAnadirAudios
-          audios={audios}
+          audios={biblioteca}
           enLista={enLista}
           hueco={LIMITES_LISTA.audios - enLista.length}
           onCerrar={() => setAnadiendo(false)}

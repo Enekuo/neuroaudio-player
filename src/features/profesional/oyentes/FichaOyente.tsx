@@ -1,5 +1,10 @@
 import { useEffect, useMemo, useState } from 'react'
-import { Link as EnlaceRouter, useNavigate, useParams } from 'react-router-dom'
+import {
+  Link as EnlaceRouter,
+  Navigate,
+  useNavigate,
+  useParams,
+} from 'react-router-dom'
 import Alert from '@mui/material/Alert'
 import Avatar from '@mui/material/Avatar'
 import Box from '@mui/material/Box'
@@ -19,6 +24,7 @@ import Typography from '@mui/material/Typography'
 import ArrowBackRounded from '@mui/icons-material/ArrowBackRounded'
 import InfoOutlined from '@mui/icons-material/InfoOutlined'
 import PauseCircleOutlineRounded from '@mui/icons-material/PauseCircleOutlineRounded'
+import PersonRemoveOutlined from '@mui/icons-material/PersonRemoveOutlined'
 import PlayCircleOutlineRounded from '@mui/icons-material/PlayCircleOutlineRounded'
 import SendOutlined from '@mui/icons-material/SendOutlined'
 import SwapHorizRounded from '@mui/icons-material/SwapHorizRounded'
@@ -26,13 +32,17 @@ import {
   enviarAudiosA,
   escucharMiBiblioteca,
   escucharMisEnvios,
-  retirarEnvio,
 } from '../../audiosProfesional/audioProfesionalService'
-import type {
-  AudioProfesional,
-  EnvioAudio,
+import {
+  idEnvio,
+  type AudioProfesional,
+  type EnvioAudio,
 } from '../../audiosProfesional/modelo'
 import PortadaAudio from '../../audiosProfesional/PortadaAudio'
+import {
+  enviarConNota,
+  retirarAudio,
+} from '../../audiosProfesional/paraUnaPersonaService'
 import { useMantenerAccesos } from '../../programasProfesional/useMantenerAccesos'
 import {
   etiquetaOyente,
@@ -46,8 +56,12 @@ import {
 import AvisoSalirSinGuardar from '../perfil/AvisoSalirSinGuardar'
 import { animacionEntrada } from '../theme/movimiento'
 import AudiosParaLaPersona from './AudiosParaLaPersona'
+import ChipEstado from './ChipEstado'
+import { useDatosOyentes } from './DatosOyentes'
 import DialogoElegirAudios from './DialogoElegirAudios'
 import NotaPrivadaOyente from './NotaPrivadaOyente'
+import { personaDeLaFicha, rutaFicha } from './personas'
+import QuePuedeVer from './QuePuedeVer'
 import { formatoFecha, inicialOyente } from './formato'
 
 const listaTitulos = (titulos: string[]) =>
@@ -64,17 +78,155 @@ type Eleccion =
   { modo: 'enviar' } | { modo: 'cambiar'; audio: AudioProfesional }
 
 /**
- * Ficha de una persona (/profesional/oyentes/{oyenteUid}): sus datos, la
+ * Ficha de una persona: /profesional/oyentes/{oyenteUid} si ya ha entrado;
+ * /profesional/oyentes/{correo} si su Gmail está en la lista pero aún no ha
+ * entrado (un uid nunca lleva «@»).
+ */
+function FichaOyente({ uid }: { uid: string }) {
+  const { oyenteUid = '' } = useParams()
+  return oyenteUid.includes('@') ? (
+    <FichaPendiente correo={oyenteUid} />
+  ) : (
+    <FichaConVinculo uid={uid} />
+  )
+}
+
+/** Ficha de quien aún no ha entrado: su Gmail, sus grupos y qué podrá ver. */
+function FichaPendiente({ correo }: { correo: string }) {
+  const { personas, error, reintentar, pedirQuitar } = useDatosOyentes()
+  if (error) {
+    return (
+      <Box>
+        <BotonVolver />
+        <Alert
+          severity="error"
+          action={
+            <Button color="inherit" size="small" onClick={reintentar}>
+              Reintentar
+            </Button>
+          }
+        >
+          No se pudieron cargar los datos de esta persona. Revisa tu conexión.
+        </Alert>
+      </Box>
+    )
+  }
+  if (!personas) {
+    return (
+      <Box sx={{ display: 'grid', placeItems: 'center', py: 8 }}>
+        <CircularProgress aria-label="Cargando la ficha" />
+      </Box>
+    )
+  }
+  const persona = personaDeLaFicha(personas, correo)
+  if (!persona) {
+    return (
+      <Box>
+        <BotonVolver />
+        <Alert severity="info">Este Gmail no está en tu lista.</Alert>
+      </Box>
+    )
+  }
+  // Si ya ha entrado, su ficha es la de su vínculo.
+  if (persona.oyente) {
+    return <Navigate to={`/profesional/oyentes/${rutaFicha(persona)}`} replace />
+  }
+  return (
+    <Box component="section" aria-labelledby="ficha-oyente-titulo">
+      <Box
+        sx={{
+          display: 'flex',
+          alignItems: 'center',
+          gap: 1.5,
+          mb: 2.5,
+          flexWrap: 'wrap',
+        }}
+      >
+        <Tooltip title="Volver a tus oyentes">
+          <IconButton
+            aria-label="Volver a tus oyentes"
+            component={EnlaceRouter}
+            to="/profesional/oyentes"
+          >
+            <ArrowBackRounded />
+          </IconButton>
+        </Tooltip>
+        <Avatar
+          sx={{
+            width: 40,
+            height: 40,
+            bgcolor: 'pro.hover',
+            color: 'text.secondary',
+            fontSize: 16,
+          }}
+        >
+          {persona.correo.match(/[\p{L}\p{N}]/u)?.[0].toUpperCase() ?? '?'}
+        </Avatar>
+        <Typography
+          id="ficha-oyente-titulo"
+          variant="h5"
+          component="h1"
+          sx={{ fontWeight: 400, minWidth: 0 }}
+          noWrap
+        >
+          {persona.correo}
+        </Typography>
+        <ChipEstado estado="pendiente" />
+        <Box sx={{ flex: 1 }} />
+        <Button
+          variant="outlined"
+          color="error"
+          startIcon={<PersonRemoveOutlined />}
+          onClick={() => pedirQuitar(persona)}
+        >
+          Quitar de la lista
+        </Button>
+      </Box>
+
+      <Paper
+        variant="outlined"
+        component="dl"
+        sx={[
+          {
+            m: 0,
+            mb: 3,
+            p: { xs: 2, sm: 3 },
+            display: 'grid',
+            gridTemplateColumns: {
+              xs: '1fr',
+              sm: 'repeat(3, minmax(0, 1fr))',
+            },
+            gap: 2.5,
+          },
+          animacionEntrada({ retardo: 40 }),
+        ]}
+      >
+        <Dato titulo="Gmail" valor={persona.correo} />
+        <Dato
+          titulo="Añadido el"
+          valor={persona.fecha ? formatoFecha.format(persona.fecha) : '—'}
+        />
+        <Dato titulo="Estado" valor="Aún no ha entrado" />
+      </Paper>
+
+      <QuePuedeVer persona={persona} />
+    </Box>
+  )
+}
+
+/**
+ * Ficha de una persona que ya ha entrado: sus datos, qué puede ver, la
  * nota privada del profesional y los audios de «Mis audios» que tiene, con
  * «Retirar», «Cambiar por…» y «Enviar audio». Lo mismo que «Mis audios»
  * pero visto desde la persona: los cambios se ven en las dos páginas.
  */
-function FichaOyente({ uid }: { uid: string }) {
+function FichaConVinculo({ uid }: { uid: string }) {
   // Quién puede oír cada audio de Biblioteca: se mantiene al día (y se
   // repara lo anterior) mientras esta página está abierta.
-  useMantenerAccesos(uid)
+  const { datos: accesos } = useMantenerAccesos(uid)
   const { oyenteUid = '' } = useParams()
   const navigate = useNavigate()
+  const { personas, pedirQuitar } = useDatosOyentes()
   const [intento, setIntento] = useState(0)
   const [oyentes, setOyentes] = useState<OyenteDelProfesional[] | null>(null)
   const [biblioteca, setBiblioteca] = useState<AudioProfesional[] | null>(null)
@@ -176,6 +328,19 @@ function FichaOyente({ uid }: { uid: string }) {
       </Box>
     )
   }
+  if (oyente.estado === 'inactivo') {
+    return (
+      <Box>
+        <BotonVolver />
+        <Alert severity="info">
+          {etiquetaOyente(oyente)} ya no está en tu lista de Gmails: no tiene
+          acceso a nada. Se guarda todo lo suyo por si la vuelves a añadir.
+        </Alert>
+      </Box>
+    )
+  }
+  // Su fila de la lista (sus grupos, y si se puede quitar de la lista).
+  const persona = personaDeLaFicha(personas ?? [], oyenteUid)
 
   const nombre = etiquetaOyente(oyente)
   const activo = oyente.estado === 'activo'
@@ -183,7 +348,8 @@ function FichaOyente({ uid }: { uid: string }) {
   const retirar = async ({ audio }: Recibido) => {
     setRetirando(audio.id)
     try {
-      await retirarEnvio(audio.id, oyenteUid)
+      if (!accesos) throw new Error('Aún cargando')
+      await retirarAudio(uid, accesos, { audioId: audio.id, oyenteUid })
       setAviso(`Le has retirado «${audio.titulo}». Ya no lo ve.`)
     } catch {
       setAviso('No se pudo retirar. Inténtalo de nuevo.')
@@ -218,8 +384,11 @@ function FichaOyente({ uid }: { uid: string }) {
   // la persona no se queda sin ninguno.
   const cambiar = async (viejo: AudioProfesional, ids: string[]) => {
     const nuevo = titulo(ids[0])
+    if (!accesos) return 'Aún se están cargando sus datos. Inténtalo en un momento.'
     try {
-      const fallidos = await enviarAudiosA(uid, oyenteUid, ids)
+      const fallidos = await enviarConNota(uid, accesos, oyenteUid, ids, '')
+        .then(() => [] as string[])
+        .catch(() => ids)
       if (fallidos.length > 0) {
         return `No se pudo enviar «${nuevo}», así que sigue teniendo «${viejo.titulo}». Comprueba que su vínculo sigue activo e inténtalo de nuevo.`
       }
@@ -227,7 +396,24 @@ function FichaOyente({ uid }: { uid: string }) {
       return `No se pudo enviar «${nuevo}», así que sigue teniendo «${viejo.titulo}». Revisa tu conexión.`
     }
     try {
-      await retirarEnvio(viejo.id, oyenteUid)
+      // Con lo ya enviado (el nuevo): así no se le quita también.
+      await retirarAudio(
+        uid,
+        {
+          ...accesos,
+          envios: [
+            ...accesos.envios,
+            ...ids.map((audioId) => ({
+              id: idEnvio(audioId, oyenteUid),
+              profesionalUid: uid,
+              audioId,
+              oyenteUid,
+              creadoEn: null,
+            })),
+          ],
+        },
+        { audioId: viejo.id, oyenteUid },
+      )
       setAviso(
         `Cambiado: ahora tiene «${nuevo}» en lugar de «${viejo.titulo}».`,
       )
@@ -330,6 +516,16 @@ function FichaOyente({ uid }: { uid: string }) {
             Reanudar
           </Button>
         )}
+        {persona?.invitado && (
+          <Button
+            variant="outlined"
+            color="error"
+            startIcon={<PersonRemoveOutlined />}
+            onClick={() => pedirQuitar(persona)}
+          >
+            Quitar de la lista
+          </Button>
+        )}
       </Box>
 
       {/* Datos. */}
@@ -368,6 +564,8 @@ function FichaOyente({ uid }: { uid: string }) {
         />
       </Paper>
 
+      {persona && <QuePuedeVer persona={persona} />}
+
       {/* Audios de «Mis audios» que tiene. */}
       <Box
         sx={{
@@ -390,13 +588,15 @@ function FichaOyente({ uid }: { uid: string }) {
         <Box sx={{ flex: 1 }} />
         <Tooltip title={activo ? '' : avisoPausa}>
           <span>
+            {/* Se envía desde su tarjeta de «Para una persona» (con nota). */}
             <Button
               variant="outlined"
               startIcon={<SendOutlined />}
-              onClick={() => setEleccion({ modo: 'enviar' })}
+              component={EnlaceRouter}
+              to={`/profesional/audios/personas/${encodeURIComponent(oyenteUid)}`}
               disabled={!activo}
             >
-              Enviar desde Biblioteca
+              Enviar audio
             </Button>
           </span>
         </Tooltip>

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react'
+import { useMemo, useState, type ReactNode } from 'react'
 import { Link as EnlaceRouter } from 'react-router-dom'
 import Alert from '@mui/material/Alert'
 import Box from '@mui/material/Box'
@@ -46,6 +46,8 @@ type DialogoElegirAudiosProps = {
   /** Devuelve un error para mostrar o null si ha ido bien (y se cierra). */
   onConfirmar: (audioIds: string[]) => Promise<string | null>
   onCerrar: () => void
+  /** Algo más debajo de la lista (p. ej. la nota para esa persona). */
+  extra?: ReactNode
   /** Textos propios (por defecto, los de enviar a una persona). */
   textos?: {
     /** Tras «Aún no tienes audios en Biblioteca. Sube el primero». */
@@ -70,6 +72,7 @@ function DialogoElegirAudios({
   accion,
   onConfirmar,
   onCerrar,
+  extra,
   textos = {},
 }: DialogoElegirAudiosProps) {
   const theme = useTheme()
@@ -256,6 +259,7 @@ function DialogoElegirAudios({
           </Typography>
         )}
         {lista}
+        {extra}
         {error && (
           <Alert severity="error" sx={{ mt: 2 }}>
             {error}

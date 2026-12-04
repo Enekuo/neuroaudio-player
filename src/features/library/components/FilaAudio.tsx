@@ -17,6 +17,8 @@ type FilaAudioProps = {
   onToggleFavorite?: () => void
   // Texto extra en la segunda línea, tras la duración ("· Contenido de salud").
   detalle?: string
+  // Una marca corta junto al nombre (p. ej. «Nuevo»).
+  distintivo?: string
   // Menú propio en lugar del de siempre (Añadir a la lista / Favorito /
   // Eliminar), para audios que no son del usuario (p. ej. de su profesional).
   // Vacío: sin menú (ni los tres puntos).
@@ -46,6 +48,7 @@ function FilaAudio({
   onDelete,
   onToggleFavorite,
   detalle,
+  distintivo,
   opciones,
   miniatura,
   claseExtra,
@@ -93,7 +96,10 @@ function FilaAudio({
           {miniatura ?? <LibraryIcon name="music" />}
         </div>
         <div className="library-audio-row__info">
-          <h4>{name}</h4>
+          <h4>
+            {name}
+            {distintivo ? <span className="library-audio-row__distintivo">{distintivo}</span> : null}
+          </h4>
           {duration || detalle ? <p>{[duration ? formatTime(duration) : null, detalle].filter(Boolean).join(' · ')}</p> : null}
         </div>
       </button>

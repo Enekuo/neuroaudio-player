@@ -8,17 +8,14 @@ import Dialog from '@mui/material/Dialog'
 import DialogActions from '@mui/material/DialogActions'
 import DialogContent from '@mui/material/DialogContent'
 import DialogTitle from '@mui/material/DialogTitle'
-import FormControlLabel from '@mui/material/FormControlLabel'
 import IconButton from '@mui/material/IconButton'
-import Radio from '@mui/material/Radio'
-import RadioGroup from '@mui/material/RadioGroup'
 import TextField from '@mui/material/TextField'
 import ToggleButton from '@mui/material/ToggleButton'
 import ToggleButtonGroup from '@mui/material/ToggleButtonGroup'
 import Tooltip from '@mui/material/Tooltip'
 import Typography from '@mui/material/Typography'
 import useMediaQuery from '@mui/material/useMediaQuery'
-import { alpha, useTheme, type SxProps, type Theme } from '@mui/material/styles'
+import { useTheme, type SxProps, type Theme } from '@mui/material/styles'
 import AddRounded from '@mui/icons-material/AddRounded'
 import ArrowDownwardRounded from '@mui/icons-material/ArrowDownwardRounded'
 import ArrowUpwardRounded from '@mui/icons-material/ArrowUpwardRounded'
@@ -29,17 +26,23 @@ import {
   LIMITES_PROGRAMA,
   validarPrograma,
   type AperturaPrograma,
-  type ParaPrograma,
   type ProgramaProfesional,
   type RitmoPrograma,
 } from '../../programasProfesional/modelo'
+import type { OyenteDelProfesional } from '../../perfilProfesional/modelo'
+import { guardarConAccesos } from '../../programasProfesional/escribirConAccesos'
 import {
-  actualizarPrograma,
-  crearPrograma,
-  darPrograma,
+  cambioParaPrograma,
+  type ParaQuien,
+} from '../../programasProfesional/paraQuien'
+import {
+  nuevoIdPrograma,
+  operacionCambiarPrograma,
+  operacionCrearPrograma,
 } from '../../programasProfesional/programaService'
+import { useAccesos } from '../listas/ContextoAccesos'
+import { SelectorParaQuien } from '../paraQuien/ParaQuien'
 import DialogoElegirAudios from '../oyentes/DialogoElegirAudios'
-import SelectorPersonas from './SelectorPersonas'
 import type { DatosProgramas } from './useDatosProgramas'
 
 const APERTURAS: { valor: AperturaPrograma; titulo: string; texto: string }[] =
@@ -104,7 +107,8 @@ type DialogoProgramaProps = {
 /**
  * «Crear programa» y «Editar programa»: nombre, descripción, cómo se abre,
  * ritmo recomendado, audios de Biblioteca en orden y, al crearlo, para quién
- * es (no se cambia después). Se crea en borrador.
+ * es (después se cambia en su página). Se crea en borrador. Se guarda junto
+ * con quién puede oír cada audio (guardarConAccesos).
  */
 function DialogoPrograma({ datos, programa, onCerrar }: DialogoProgramaProps) {
   const theme = useTheme()
@@ -124,8 +128,12 @@ function DialogoPrograma({ datos, programa, onCerrar }: DialogoProgramaProps) {
   const [ritmo, setRitmo] = useState<RitmoPrograma>(programa?.ritmo ?? 'diario')
   const [ritmoDias, setRitmoDias] = useState(String(programa?.ritmoDias ?? 2))
   const [pasos, setPasos] = useState<string[]>(programa?.pasos ?? [])
-  const [para, setPara] = useState<ParaPrograma>(programa?.para ?? 'personas')
-  const [personas, setPersonas] = useState<string[]>([])
+  const { accesos, grupos } = useAccesos()
+  const [paraQuien, setParaQuien] = useState<ParaQuien>({
+    todos: false,
+    grupos: [],
+    personas: [],
+  })
   const [eligiendo, setEligiendo] = useState(false)
   const [guardando, setGuardando] = useState(false)
   const [errores, setErrores] = useState<string[]>([])
@@ -157,25 +165,45 @@ function DialogoPrograma({ datos, programa, onCerrar }: DialogoProgramaProps) {
       setErrores(fallos)
       return
     }
+    if (!accesos) {
+      setErrores(['Aún se están cargando tus datos. Espera un momento.'])
+      return
+    }
     setGuardando(true)
     setErrores([])
     try {
+      const programas = accesos.programas
       if (programa) {
-        await actualizarPrograma(programa.id, datosPrograma)
+        // Cambiar los pasos de uno publicado cambia quién oye qué.
+        await guardarConAccesos(datos.uid, accesos, {
+          principal: [operacionCambiarPrograma(programa, { datos: datosPrograma })],
+          despues: {
+            programas: programas.map((p) =>
+              p.id === programa.id ? { ...p, pasos: datosPrograma.pasos } : p,
+            ),
+          },
+        })
         onCerrar({ mensaje: 'Cambios guardados.' })
         return
       }
-      const id = await crearPrograma(datos.uid, datosPrograma, para)
-      let mensaje = 'Programa creado en borrador. Publícalo cuando esté listo.'
-      if (para === 'personas' && personas.length > 0) {
-        const fallidos = await darPrograma(
-          { id, profesionalUid: datos.uid, estado: 'borrador', pasos },
-          personas,
-        )
-        if (fallidos.length > 0)
-          mensaje = `Programa creado, pero no se pudo dar a ${fallidos.length === 1 ? '1 persona' : `${fallidos.length} personas`}. Añádelas desde el programa.`
-      }
-      onCerrar({ mensaje, creado: id })
+      const id = nuevoIdPrograma()
+      const para = cambioParaPrograma(
+        datos.uid,
+        { id },
+        { todos: false, grupos: [], personas: [] },
+        paraQuien,
+        accesos.accesos,
+      )
+      // En borrador: todavía no da acceso a nada (solo crea sus personas).
+      await guardarConAccesos(datos.uid, accesos, {
+        principal: [operacionCrearPrograma(datos.uid, id, datosPrograma, para.campos)],
+        dan: para.dan,
+        despues: { accesos: para.accesos as typeof accesos.accesos },
+      })
+      onCerrar({
+        mensaje: 'Programa creado en borrador. Publícalo cuando esté listo.',
+        creado: id,
+      })
     } catch {
       setErrores([
         'No se pudo guardar. Revisa tu conexión e inténtalo de nuevo.',
@@ -428,61 +456,15 @@ function DialogoPrograma({ datos, programa, onCerrar }: DialogoProgramaProps) {
         </Box>
 
         {esNuevo && (
-          <Box component="fieldset" sx={{ border: 0, m: 0, p: 0 }}>
-            <Typography
-              component="legend"
-              sx={{ fontWeight: 600, mb: 1, p: 0 }}
-            >
-              ¿Para quién es?
-            </Typography>
-            <Box
-              sx={(t) => ({
-                border: '2px solid',
-                borderColor: 'primary.main',
-                borderRadius: 2,
-                bgcolor: alpha(t.palette.primary.main, 0.03),
-                px: 2,
-                py: 1.5,
-              })}
-            >
-              <RadioGroup
-                value={para}
-                onChange={(e) => setPara(e.target.value as ParaPrograma)}
-              >
-                <FormControlLabel
-                  value="todos"
-                  control={<Radio />}
-                  label="Todos mis oyentes"
-                />
-                <FormControlLabel
-                  value="personas"
-                  control={<Radio />}
-                  label="Personas concretas"
-                />
-              </RadioGroup>
-              <Typography
-                variant="body2"
-                color="text.secondary"
-                sx={{ mt: 0.5, mb: para === 'personas' ? 1.5 : 0 }}
-              >
-                {para === 'todos'
-                  ? 'Lo ven todos tus oyentes con vínculo activo, también los que lleguen después, cada uno desde el paso 1.'
-                  : 'Solo las que elijas. Podrás añadir o quitar personas más adelante.'}
-              </Typography>
-              {para === 'personas' && datos.oyentes && (
-                <SelectorPersonas
-                  oyentes={datos.oyentes}
-                  elegidos={personas}
-                  onCambiar={setPersonas}
-                  maximo={LIMITES_PROGRAMA.personas}
-                  deshabilitado={guardando}
-                />
-              )}
-            </Box>
-            <Typography variant="body2" color="text.secondary" sx={{ mt: 1 }}>
-              «Para quién» no se puede cambiar después de crearlo.
-            </Typography>
-          </Box>
+          <SelectorParaQuien
+            valor={paraQuien}
+            onCambiar={setParaQuien}
+            grupos={grupos}
+            oyentes={(accesos?.vinculos ?? datos.oyentes ?? []) as OyenteDelProfesional[]}
+            maximoPersonas={LIMITES_PROGRAMA.personas}
+            deshabilitado={guardando}
+            textoTodos="Lo ven todos tus oyentes con vínculo activo, también los que lleguen después, cada uno desde el paso 1."
+          />
         )}
 
         {errores.length > 0 && (
@@ -516,7 +498,8 @@ function DialogoPrograma({ datos, programa, onCerrar }: DialogoProgramaProps) {
         <DialogoElegirAudios
           titulo="Añadir audios de Biblioteca"
           explicacion="Cada audio es un paso, en el orden en que los añadas. Luego puedes reordenarlos."
-          audios={biblioteca}
+          // Uno «Hecho para» una persona nunca va a programas.
+          audios={biblioteca.filter((a) => !a.hechoPara)}
           yaLoTiene={new Set(pasos)}
           varios
           accion="Añadir"

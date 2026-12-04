@@ -1,3 +1,7 @@
+import {
+  etiquetaOyente,
+  type OyenteDelProfesional,
+} from '../../perfilProfesional/modelo'
 import { useEffect, useMemo, useState } from 'react'
 import { useLocation, useNavigate } from 'react-router-dom'
 import Alert from '@mui/material/Alert'
@@ -26,7 +30,6 @@ import EditOutlined from '@mui/icons-material/EditOutlined'
 import LibraryMusicOutlined from '@mui/icons-material/LibraryMusicOutlined'
 import MoreVertRounded from '@mui/icons-material/MoreVertRounded'
 import SearchRounded from '@mui/icons-material/SearchRounded'
-import SendOutlined from '@mui/icons-material/SendOutlined'
 import { useAuth } from '../../auth/context/AuthContext'
 import {
   borrarAudio,
@@ -46,14 +49,11 @@ import {
 } from '../../programasProfesional/programaService'
 import { useMantenerAccesos } from '../../programasProfesional/useMantenerAccesos'
 import { formatTime } from '../../library/utils/formatTime'
-import type { OyenteDelProfesional } from '../../perfilProfesional/modelo'
 import {
-  escucharMisOyentes,
   escucharPerfil,
 } from '../../perfilProfesional/perfilService'
 import DialogoAudio from '../audios/DialogoAudio'
 import { animacionEntrada } from '../theme/movimiento'
-import DialogoEnvios from './DialogoEnvios'
 import {
   ABRIR_SUBIDA,
   type EstadoNavegacion,
@@ -76,9 +76,9 @@ type Edicion = { audio?: AudioProfesional } | null
 
 /**
  * «Mis audios» (/profesional/mis-audios): la biblioteca privada del
- * profesional. Sube un audio una vez, lo etiqueta y lo guarda; nadie lo ve
- * hasta que lo envía a una o varias personas (que lo reciben en «Para
- * ti»). Buscador, filtro por etiqueta y orden; editar y borrar.
+ * profesional, su almacén. Aquí se guarda todo lo que sube (también desde
+ * Audios). Desde aquí no se envía nada a nadie. Buscador, filtro por
+ * etiqueta y orden; editar y borrar.
  */
 function MisAudiosPage() {
   const { user } = useAuth()
@@ -93,7 +93,14 @@ function MisAudiosPage() {
 function Biblioteca({ uid }: { uid: string }) {
   // Quién puede oír cada audio de Biblioteca: se mantiene al día (y se
   // repara lo anterior) mientras esta página está abierta.
-  useMantenerAccesos(uid)
+  const { datos: accesos } = useMantenerAccesos(uid)
+  // Nombre de cada persona (para «Hecho para {nombre}»).
+  const nombreDe = (oyenteUid: string) =>
+    etiquetaOyente(
+      (accesos?.vinculos as OyenteDelProfesional[] | undefined)?.find(
+        (o) => o.oyenteUid === oyenteUid,
+      ) ?? { oyenteUid, nombre: '' },
+    )
   const [intento, setIntento] = useState(0)
   const [audios, setAudios] = useState<AudioProfesional[] | null>(null)
   const [envios, setEnvios] = useState<EnvioAudio[] | null>(null)
@@ -110,11 +117,8 @@ function Biblioteca({ uid }: { uid: string }) {
     audio: AudioProfesional
   } | null>(null)
   const [aviso, setAviso] = useState<string | null>(null)
-  const [oyentes, setOyentes] = useState<OyenteDelProfesional[]>([])
   // Sus programas: al borrar un audio que está en alguno, se avisa y se quita.
   const [programas, setProgramas] = useState<ProgramaProfesional[]>([])
-  // Audio cuyo diálogo «Enviar» está abierto (por id: se refresca en vivo).
-  const [enviandoId, setEnviandoId] = useState<string | null>(null)
 
   useEffect(() => {
     setError(false)
@@ -128,12 +132,6 @@ function Biblioteca({ uid }: { uid: string }) {
 
   useEffect(
     () => escucharMisProgramas(uid, setProgramas, () => setProgramas([])),
-    [uid],
-  )
-
-  // Sus oyentes (para enviar y para nombrar a quién se ha enviado).
-  useEffect(
-    () => escucharMisOyentes(uid, setOyentes, () => setOyentes([])),
     [uid],
   )
 
@@ -223,8 +221,8 @@ function Biblioteca({ uid }: { uid: string }) {
         Biblioteca
       </Typography>
       <Typography variant="body2" color="text.secondary" sx={{ mt: 0.75 }}>
-        Tu biblioteca privada: sube un audio una vez y envíalo a las personas
-        que lo necesiten. Nadie lo ve hasta que se lo envías.
+        Tu biblioteca privada: aquí se guarda todo lo que subes, también
+        desde Audios. Desde aquí no se envía nada a nadie.
       </Typography>
     </Box>
   )
@@ -435,16 +433,21 @@ function Biblioteca({ uid }: { uid: string }) {
                         mt: 0.5,
                       }}
                     >
-                      <Chip
-                        size="small"
-                        label={
-                          n > 0 ? `Enviado a ${personas(n)}` : 'Sin enviar'
-                        }
-                        color={n > 0 ? 'primary' : 'default'}
-                        variant="outlined"
-                        onClick={() => setEnviandoId(audio.id)}
-                        aria-label={`${n > 0 ? `Enviado a ${personas(n)}` : 'Sin enviar'}: ver y enviar «${audio.titulo}»`}
-                      />
+                      {audio.hechoPara && (
+                        <Chip
+                          size="small"
+                          label={`Hecho para ${nombreDe(audio.hechoPara)}`}
+                          sx={{ bgcolor: 'primary.light', color: 'primary.dark' }}
+                        />
+                      )}
+                      {n > 0 && (
+                        <Chip
+                          size="small"
+                          label={`Enviado a ${personas(n)}`}
+                          color="primary"
+                          variant="outlined"
+                        />
+                      )}
                       {audio.etiquetas.map((e) => (
                         <Chip key={e} size="small" label={e} />
                       ))}
@@ -507,7 +510,6 @@ function Biblioteca({ uid }: { uid: string }) {
   }
 
   const audioMenu = menu?.audio
-  const audioEnviando = audios?.find((a) => a.id === enviandoId) ?? null
   const enviosABorrar = aBorrar ? (enviadoA.get(aBorrar.id) ?? 0) : 0
   const programasABorrar = aBorrar
     ? programas.filter((p) => p.pasos.includes(aBorrar.id))
@@ -523,17 +525,6 @@ function Biblioteca({ uid }: { uid: string }) {
         open={Boolean(menu)}
         onClose={() => setMenu(null)}
       >
-        <MenuItem
-          onClick={() => {
-            setEnviandoId(audioMenu?.id ?? null)
-            setMenu(null)
-          }}
-        >
-          <ListItemIcon>
-            <SendOutlined fontSize="small" />
-          </ListItemIcon>
-          Enviar…
-        </MenuItem>
         <MenuItem
           onClick={() => {
             setEdicion({ audio: audioMenu })
@@ -570,16 +561,6 @@ function Biblioteca({ uid }: { uid: string }) {
             setEdicion(null)
             if (mensaje) setAviso(mensaje)
           }}
-        />
-      )}
-
-      {audioEnviando && (
-        <DialogoEnvios
-          audio={audioEnviando}
-          envios={envios ?? []}
-          oyentes={oyentes}
-          onCerrar={() => setEnviandoId(null)}
-          onAviso={setAviso}
         />
       )}
 

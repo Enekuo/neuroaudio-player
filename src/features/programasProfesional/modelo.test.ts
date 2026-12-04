@@ -137,7 +137,7 @@ describe('calendario según el ritmo (los días de pausa cuentan)', () => {
 describe('diaUno', () => {
   it('privado: el día en que se lo dieron', () => {
     expect(
-      diaUno({ para: 'personas', publicadoEn: dia(1) }, { accesoEn: dia(5) }),
+      diaUno({ para: 'algunos', publicadoEn: dia(1) }, { accesoEn: dia(5) }),
     ).toEqual(dia(5))
   })
 

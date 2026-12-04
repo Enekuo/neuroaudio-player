@@ -18,6 +18,14 @@ import SearchRounded from '@mui/icons-material/SearchRounded'
 import { nombreLista } from '../../listasProfesional/modelo'
 import PortadaLista from '../../listasProfesional/vista/PortadaLista'
 import { animacionEntrada } from '../theme/movimiento'
+import {
+  FILTROS_PARA,
+  paraQuienDeLista,
+  tipoPara,
+  type TipoPara,
+} from '../../programasProfesional/paraQuien'
+import { EtiquetaParaQuien } from '../paraQuien/ParaQuien'
+import { useAccesos } from './ContextoAccesos'
 import DialogoNuevaLista from './DialogoNuevaLista'
 import type { DatosListas } from './ListasPage'
 
@@ -37,12 +45,19 @@ function ListasDelProfesional({ datos }: { datos: DatosListas }) {
   const navigate = useNavigate()
   const [busqueda, setBusqueda] = useState('')
   const [filtro, setFiltro] = useState<Filtro>('todas')
+  const [filtroPara, setFiltroPara] = useState<'todas' | TipoPara>('todas')
+  const { accesos, grupos } = useAccesos()
+  const accesosLista = accesos?.accesosLista ?? []
+  const existentesGrupos = useMemo(() => new Set(grupos.map((g) => g.id)), [grupos])
   const [nueva, setNueva] = useState(false)
 
-  // Solo cuentan los audios que siguen existiendo.
+  // Solo cuentan los audios que siguen existiendo (generales o de Biblioteca).
   const existentes = useMemo(
-    () => new Set((audios ?? []).map((a) => a.id)),
-    [audios],
+    () =>
+      new Set(
+        [...(audios ?? []), ...(accesos?.biblioteca ?? [])].map((a) => a.id),
+      ),
+    [audios, accesos],
   )
 
   const visibles = useMemo(() => {
@@ -50,9 +65,12 @@ function ListasDelProfesional({ datos }: { datos: DatosListas }) {
     return (listas ?? []).filter(
       (l) =>
         (filtro === 'todas' || l.estado === filtro) &&
+        (filtroPara === 'todas' ||
+          tipoPara(paraQuienDeLista(l, accesosLista), existentesGrupos) ===
+            filtroPara) &&
         (!q || normalizar(nombreLista(l)).includes(q)),
     )
-  }, [listas, busqueda, filtro])
+  }, [listas, busqueda, filtro, filtroPara, accesosLista, existentesGrupos])
 
   if (error) {
     return (
@@ -170,6 +188,20 @@ function ListasDelProfesional({ datos }: { datos: DatosListas }) {
           <MenuItem value="publicado">Publicadas</MenuItem>
           <MenuItem value="borrador">Borradores</MenuItem>
         </TextField>
+        <TextField
+          select
+          size="small"
+          label="Para quién"
+          value={filtroPara}
+          onChange={(e) => setFiltroPara(e.target.value as 'todas' | TipoPara)}
+          sx={{ minWidth: 200 }}
+        >
+          {FILTROS_PARA.map((f) => (
+            <MenuItem key={f.valor} value={f.valor}>
+              {f.texto}
+            </MenuItem>
+          ))}
+        </TextField>
         <Box sx={{ flex: 1 }} />
         <Button
           variant="contained"
@@ -225,6 +257,12 @@ function ListasDelProfesional({ datos }: { datos: DatosListas }) {
                       <Typography sx={{ fontWeight: 500 }} noWrap>
                         {nombreLista(lista)}
                       </Typography>
+                      <Box sx={{ mt: 0.75, minWidth: 0 }}>
+                        <EtiquetaParaQuien
+                          paraQuien={paraQuienDeLista(lista, accesosLista)}
+                          grupos={grupos}
+                        />
+                      </Box>
                       <Box
                         sx={{
                           display: 'flex',

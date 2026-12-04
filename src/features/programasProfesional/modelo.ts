@@ -3,7 +3,9 @@
 // recomendado. Quién lo tiene:
 // - para 'todos': todos sus oyentes con vínculo activo (también los que
 //   entren después), cada uno desde el paso 1;
-// - para 'personas': quien tiene su acceso (`accesosPrograma`).
+// - para 'algunos' (los de antes, 'personas'): las personas de sus grupos
+//   (`grupos`) y quien tiene su acceso (`accesosPrograma`). Sin ninguno,
+//   «Sin asignar»: solo lo ve el profesional.
 // El progreso es del oyente (`progresoPrograma`): solo él lo lee y lo
 // escribe.
 //
@@ -27,7 +29,7 @@ export type EstadoPrograma = 'borrador' | 'publicado'
 export type AperturaPrograma = 'libre' | 'orden' | 'calendario'
 /** Ritmo recomendado (en «Por calendario», el que abre los pasos). */
 export type RitmoPrograma = 'diario' | 'semanal' | 'mensual' | 'dias'
-export type ParaPrograma = 'todos' | 'personas'
+export type ParaPrograma = 'todos' | 'algunos'
 
 export type ProgramaProfesional = {
   id: string
@@ -43,6 +45,10 @@ export type ProgramaProfesional = {
   para: ParaPrograma
   /** Ids de audios de su Biblioteca, en orden, sin repetir. */
   pasos: string[]
+  /** Grupos que lo tienen (los mismos desde el programa y desde el grupo). */
+  grupos: string[]
+  /** Desde cuándo es para cada grupo (tal cual, sin convertir). */
+  gruposDesde?: Record<string, unknown>
   /** La primera vez que se publicó (no cambia después); null si nunca. */
   publicadoEn: Date | null
   creadoEn: Date | null
@@ -80,14 +86,6 @@ export function textoPaso(pasoActual: number | null, total: number) {
   return pasoActual === null ? 'Completado' : `Paso ${pasoActual} de ${total}`
 }
 
-/** «Para todos» o «Para 3 personas» (etiqueta del panel). */
-export const textoPara = (para: ParaPrograma, personas: number) =>
-  para === 'todos'
-    ? 'Para todos'
-    : personas === 1
-      ? 'Para 1 persona'
-      : `Para ${personas} personas`
-
 /**
  * El día 1 de esta persona: en uno privado, el día en que se lo dieron; en
  * uno para todos, el más tardío entre su publicación y la creación de su
@@ -97,7 +95,7 @@ export function diaUno(
   programa: Pick<ProgramaProfesional, 'para' | 'publicadoEn'>,
   datos: { accesoEn?: Date | null; vinculoCreadoEn?: Date | null },
 ): Date | null {
-  if (programa.para === 'personas') return datos.accesoEn ?? null
+  if (programa.para === 'algunos') return datos.accesoEn ?? null
   const publicado = programa.publicadoEn
   const vinculo = datos.vinculoCreadoEn ?? null
   if (!publicado) return null

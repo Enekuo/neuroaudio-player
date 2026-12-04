@@ -1,7 +1,12 @@
 import type { AudioProfesional, EnvioAudio } from './modelo'
 
 /** Un audio de «Mis audios» que el profesional le ha enviado a este oyente. */
-export type AudioRecibido = { audio: AudioProfesional; recibidoEn: Date | null }
+export type AudioRecibido = {
+  audio: AudioProfesional
+  recibidoEn: Date | null
+  /** La nota del profesional para él (vacía si no tiene). */
+  nota: string
+}
 
 type Cancelar = () => void
 
@@ -42,7 +47,7 @@ export function vigilarRecibidos(
         return audio &&
           audio.tipo === 'biblioteca' &&
           audio.profesionalUid === profesionalUid
-          ? [{ audio, recibidoEn: e.creadoEn }]
+          ? [{ audio, recibidoEn: e.creadoEn, nota: e.nota ?? '' }]
           : []
       }),
     )
@@ -97,6 +102,19 @@ export function juntarParaTi(
 }
 
 /**
+ * Los generales que no le has enviado: un audio de Biblioteca que le
+ * enviaste y que también está en Audios se ve una sola vez, en «Para ti»
+ * (con su nota), no también como general.
+ */
+export function generalesSinLosRecibidos(
+  generales: AudioProfesional[],
+  recibidos: readonly { audio: AudioProfesional }[],
+): AudioProfesional[] {
+  const recibidosIds = new Set(recibidos.map((r) => r.audio.id))
+  return generales.filter((g) => !(g.deMisAudios && recibidosIds.has(g.deMisAudios)))
+}
+
+/**
  * Los recibidos que no están ya entre los generales: si el profesional ha
  * añadido a Audios un audio de Biblioteca que te envió, se ve una sola vez
  * (como general), no también en «Para ti».
@@ -109,4 +127,21 @@ export function sinLosQueYaSonGenerales<T extends { audio: AudioProfesional }>(
     generales.flatMap((g) => (g.deMisAudios ? [g.deMisAudios] : [])),
   )
   return recibidos.filter((r) => !enAudios.has(r.audio.id))
+}
+
+/** Un audio de «Para ti», con la nota de su profesional y cuándo lo recibió. */
+export type ItemParaTi = { audio: AudioProfesional; nota: string; fecha: Date | null }
+
+/**
+ * Como juntarParaTi, pero cada audio con su nota y su fecha (los personales
+ * de antes, sin nota y con la fecha en que se crearon).
+ */
+export function itemsParaTi(
+  personales: AudioProfesional[],
+  recibidos: AudioRecibido[],
+): ItemParaTi[] {
+  return [
+    ...personales.map((audio) => ({ audio, nota: '', fecha: audio.creadoEn })),
+    ...recibidos.map(({ audio, recibidoEn, nota }) => ({ audio, nota, fecha: recibidoEn })),
+  ].sort((a, b) => (b.fecha?.getTime() ?? 0) - (a.fecha?.getTime() ?? 0))
 }

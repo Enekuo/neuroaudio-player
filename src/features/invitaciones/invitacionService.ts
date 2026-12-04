@@ -14,6 +14,12 @@ import {
 } from 'firebase/firestore'
 import { deleteObject, getBlob, ref, uploadBytes } from 'firebase/storage'
 import { auth, db, storage } from '../../lib/firebase'
+import {
+  cambioDeGrupos,
+  errorGruposDePersona,
+  gruposDesdeCampo,
+  gruposDesdeDesdeCampo,
+} from '../grupos/modelo'
 import { rutaFoto } from '../perfilProfesional/fotos/fotoService'
 import { idVinculo } from '../perfilProfesional/modelo'
 import {
@@ -181,11 +187,16 @@ export async function descargarFotoInvitacion(token: string) {
   return URL.createObjectURL(blob)
 }
 
-/** Su vínculo con ese profesional: activo, en pausa o ninguno. */
+/**
+ * Su vínculo con ese profesional: activo, en pausa o ninguno (también si
+ * está inactivo: ya no está en su lista y no tiene acceso a nada).
+ */
 export async function leerVinculo(profesionalUid: string, uid: string) {
   const snap = await getDoc(doc(db, 'vinculos', idVinculo(profesionalUid, uid)))
   if (!snap.exists()) return null
-  return snap.data()?.estado === 'activo' ? ('activo' as const) : ('pausado' as const)
+  const estado = snap.data()?.estado
+  if (estado === 'activo') return 'activo' as const
+  return estado === 'inactivo' ? null : ('pausado' as const)
 }
 
 // ---------- La lista de correos (panel) ----------
@@ -221,9 +232,16 @@ export class ErrorLista extends Error {}
 /**
  * Añade un correo a la lista y lo cuenta, en la misma escritura (las reglas
  * lo exigen, con el límite). En una transacción: si se añade otro a la vez
- * desde otra pestaña, se vuelve a intentar con la cuenta buena.
+ * desde otra pestaña, se vuelve a intentar con la cuenta buena. Con
+ * `grupos`, entra ya en esos grupos («Añadir también a un grupo»).
  */
-export async function anadirInvitado(uid: string, correo: string) {
+export async function anadirInvitado(
+  uid: string,
+  correo: string,
+  grupos: readonly string[] = [],
+) {
+  const problema = errorGruposDePersona(grupos)
+  if (problema) throw new ErrorLista(problema)
   const c = normalizarCorreo(correo)
   const cuenta = doc(db, 'invitaciones', uid)
   const entrada = doc(db, 'invitados', idInvitado(uid, c))
@@ -241,6 +259,7 @@ export async function anadirInvitado(uid: string, correo: string) {
       correo: c,
       oyenteUid: null,
       creadoEn: serverTimestamp(),
+      ...(grupos.length > 0 ? cambioDeGrupos({}, grupos, serverTimestamp()) : {}),
     })
     tx.update(cuenta, { invitados: n + 1, ultimoCorreo: c })
   })
@@ -248,9 +267,10 @@ export async function anadirInvitado(uid: string, correo: string) {
 
 /**
  * Quita un correo de la lista. Si esa persona ya había entrado, su vínculo
- * se borra en la misma escritura: pierde el acceso al momento y sigue como
- * oyente normal. (Sus envíos, sus programas y tu nota privada se conservan,
- * por si la vuelves a añadir.)
+ * pasa a 'inactivo' en la misma escritura: pierde el acceso al momento y
+ * sigue como oyente normal. Se conserva todo lo suyo (vínculo, envíos,
+ * audios hechos para ella, programas y tu nota privada): si la vuelves a
+ * añadir, lo recupera al entrar.
  */
 export async function quitarInvitado(uid: string, correo: string) {
   const c = normalizarCorreo(correo)
@@ -264,11 +284,75 @@ export async function quitarInvitado(uid: string, correo: string) {
     const oyenteUid = actual.data()?.oyenteUid
     if (typeof oyenteUid === 'string' && oyenteUid) {
       const vinculo = doc(db, 'vinculos', idVinculo(uid, oyenteUid))
-      if ((await tx.get(vinculo)).exists()) tx.delete(vinculo)
+      const v = await tx.get(vinculo)
+      if (v.exists() && v.data()?.estado !== 'inactivo')
+        tx.update(vinculo, {
+          estado: 'inactivo',
+          estadoCambiadoEn: serverTimestamp(),
+        })
     }
     tx.delete(entrada)
     tx.update(cuenta, { invitados: Math.max(0, n - 1), ultimoCorreo: c })
   })
+}
+
+/**
+ * Cambia los grupos de una persona de la lista: su entrada y, si ya ha
+ * entrado, su vínculo, en la misma escritura (las reglas exigen que sean
+ * iguales). Los grupos que ya tenía conservan su fecha.
+ * `nuevos`: los grupos que tendrá, o una función que los calcula a partir
+ * de los que tiene guardados ahora (así, añadir o quitar uno no pisa otro
+ * cambio hecho a la vez desde otra pestaña).
+ */
+export async function cambiarGruposDeInvitado(
+  uid: string,
+  correo: string,
+  nuevos: readonly string[] | ((actuales: string[]) => string[]),
+) {
+  if (typeof nuevos !== 'function') {
+    const problema = errorGruposDePersona(nuevos)
+    if (problema) throw new ErrorLista(problema)
+  }
+  const c = normalizarCorreo(correo)
+  const entrada = doc(db, 'invitados', idInvitado(uid, c))
+  await runTransaction(db, async (tx) => {
+    const actual = await tx.get(entrada)
+    if (!actual.exists()) throw new ErrorLista('Ese correo ya no está en tu lista.')
+    const datos = actual.data()
+    const grupos =
+      typeof nuevos === 'function' ? nuevos(gruposDesdeCampo(datos.grupos)) : nuevos
+    const problema = errorGruposDePersona(grupos)
+    if (problema) throw new ErrorLista(problema)
+    const cambio = cambioDeGrupos(
+      gruposDesdeDesdeCampo(datos.gruposDesde),
+      grupos,
+      serverTimestamp(),
+    )
+    const oyenteUid = typeof datos.oyenteUid === 'string' ? datos.oyenteUid : null
+    if (oyenteUid) {
+      const vinculo = doc(db, 'vinculos', idVinculo(uid, oyenteUid))
+      const v = await tx.get(vinculo)
+      if (v.exists() && v.data()?.estado !== 'inactivo') tx.update(vinculo, cambio)
+    }
+    tx.update(entrada, cambio)
+  })
+}
+
+/**
+ * Quita un grupo a todas las personas que lo tienen (entrada y vínculo a la
+ * vez, como en `cambiarGruposDeInvitado`). Al eliminar un grupo.
+ */
+export async function quitarGrupoATodos(
+  uid: string,
+  grupoId: string,
+  lista: readonly Invitado[],
+) {
+  for (const i of lista) {
+    if (!i.grupos.includes(grupoId)) continue
+    await cambiarGruposDeInvitado(uid, i.correo, (actuales) =>
+      actuales.filter((g) => g !== grupoId),
+    )
+  }
 }
 
 // ---------- Acceso de quien está en una lista ----------
@@ -292,18 +376,38 @@ async function nombreDeLaCuenta() {
 
 /**
  * Da acceso al contenido de un profesional a quien está en su lista: crea su
- * vínculo y anota su uid en la entrada, en la misma escritura.
+ * vínculo (con los grupos de su entrada) y anota su uid en la entrada, en la
+ * misma escritura. Si ya tenía un vínculo inactivo (le quitaron de la lista
+ * y le han vuelto a añadir), lo reactiva: recupera todo lo suyo.
  */
-async function activarAcceso(profesionalUid: string, uid: string, correo: string) {
+async function activarAcceso(
+  e: Invitado,
+  uid: string,
+  correo: string,
+  vinculoInactivo: boolean,
+) {
+  const { profesionalUid } = e
   const lote = writeBatch(db)
-  lote.set(doc(db, 'vinculos', idVinculo(profesionalUid, uid)), {
-    profesionalUid,
-    oyenteUid: uid,
-    estado: 'activo',
-    creadoEn: serverTimestamp(),
-    oyenteNombre: await nombreDeLaCuenta(),
-    oyenteEmail: correo,
-  })
+  const vinculo = doc(db, 'vinculos', idVinculo(profesionalUid, uid))
+  const grupos = { grupos: e.grupos, gruposDesde: e.gruposDesde }
+  if (vinculoInactivo) {
+    lote.update(vinculo, {
+      estado: 'activo',
+      estadoCambiadoEn: serverTimestamp(),
+      oyenteNombre: await nombreDeLaCuenta(),
+      ...grupos,
+    })
+  } else {
+    lote.set(vinculo, {
+      profesionalUid,
+      oyenteUid: uid,
+      estado: 'activo',
+      creadoEn: serverTimestamp(),
+      oyenteNombre: await nombreDeLaCuenta(),
+      oyenteEmail: correo,
+      ...(e.grupos.length > 0 ? grupos : {}),
+    })
+  }
   lote.update(doc(db, 'invitados', idInvitado(profesionalUid, correo)), {
     oyenteUid: uid,
   })
@@ -323,12 +427,10 @@ function activarEntrada(e: Invitado, uid: string, correo: string) {
   if (previa) return previa.then(() => false)
   const promesa = (async () => {
     try {
-      if (
-        e.oyenteUid === uid &&
-        (await getDoc(doc(db, 'vinculos', clave))).exists()
-      )
-        return false
-      await activarAcceso(e.profesionalUid, uid, correo)
+      const actual = await getDoc(doc(db, 'vinculos', clave))
+      const inactivo = actual.exists() && actual.data()?.estado === 'inactivo'
+      if (e.oyenteUid === uid && actual.exists() && !inactivo) return false
+      await activarAcceso(e, uid, correo, inactivo)
       return true
     } catch (error) {
       // Le han quitado de la lista justo ahora, o sin conexión: sin acceso,

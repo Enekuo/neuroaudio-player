@@ -11,7 +11,6 @@ import {
   escucharAccesosDeMisProgramas,
   escucharMisProgramas,
 } from '../../programasProfesional/programaService'
-import { useMantenerAccesos } from '../../programasProfesional/useMantenerAccesos'
 
 export type DatosProgramas = {
   uid: string
@@ -26,8 +25,8 @@ export type DatosProgramas = {
 /**
  * Lo que necesitan la pestaña «Programas» y la página de un programa: sus
  * programas, sus personas, su Biblioteca y sus oyentes, en vivo. Mientras
- * está montado, mantiene al día quién puede oír cada audio de Biblioteca
- * (publicar, cambiar pasos, dar o quitar a alguien…).
+ * está montada, la página «Listas y programas» mantiene al día quién puede
+ * oír cada audio de Biblioteca (ProveedorAccesos).
  */
 export function useDatosProgramas(uid: string): DatosProgramas {
   const [programas, setProgramas] = useState<ProgramaProfesional[] | null>(null)
@@ -35,8 +34,6 @@ export function useDatosProgramas(uid: string): DatosProgramas {
   const [biblioteca, setBiblioteca] = useState<AudioProfesional[] | null>(null)
   const [oyentes, setOyentes] = useState<OyenteDelProfesional[] | null>(null)
   const [error, setError] = useState(false)
-
-  useMantenerAccesos(uid)
 
   useEffect(() => {
     const fallo = () => setError(true)
